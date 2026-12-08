@@ -212,3 +212,4 @@
 - [~] Native HTML accordion/disclosure with expanded PDF/PNG/EPUB fallback; test added, CI pending.
 - [~] Bounded declarative bar charts, visual PDF/PNG/HTML output and EPUB data tables; CI pending.
 - [ ] Tabs, richer charts, animations, runtime, additional exporters and GUI.
+- [~] Local-only live HTML preview with dependency refresh, last-good document retention, fixed routes and host validation; CLI integration test added, CI pending.

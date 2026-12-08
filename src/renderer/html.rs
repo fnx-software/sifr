@@ -381,6 +381,11 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
 }
 
 fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
+    let html = render_document(doc)?;
+    fs::write(out_path, html).map_err(|e| format!("Failed to write HTML: {e}"))
+}
+
+pub(crate) fn render_document(doc: &LoadedDoc) -> Result<String, String> {
     validate_semantic_blocks(&doc.blocks, true)?;
     let rtl = doc_is_rtl(doc);
     let css = build_theme_css(&doc.theme, rtl);
@@ -410,7 +415,7 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         "<!DOCTYPE html>\n<html lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\" />\n<title>{}</title>\n{metadata}<style>\n{css}</style>\n</head>\n<body>\n<main class=\"book-page\">\n{body}</main>\n</body>\n</html>\n",
         esc_xml(&doc.title)
     );
-    fs::write(out_path, html).map_err(|e| format!("Failed to write HTML: {e}"))
+    Ok(html)
 }
 
 pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> Result<(), String> {
