@@ -183,7 +183,7 @@ del {{
     )
 }
 
-pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>) -> String {
+pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>, anchor_paths: Option<&HashMap<String, String>>) -> String {
     let mut body = String::new();
     let mut active_list: Option<bool> = None;
     
@@ -207,6 +207,18 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
             _ => {
                 close_list(&mut active_list, &mut body);
                 match b {
+                    Block::Toc { title, entries, .. } => {
+                        body.push_str(&format!("<nav class=\"sifr-toc\" aria-label=\"{}\"><h2>{}</h2><ol>\n", esc_xml(title), esc_xml(title)));
+                        for entry in entries {
+                            let href = anchor_paths.and_then(|paths| paths.get(&entry.anchor).cloned())
+                                .unwrap_or_else(|| format!("#{}", entry.anchor));
+                            body.push_str(&format!(
+                                "<li style=\"margin-inline-start:{}em\"><a href=\"{}\">{}</a></li>\n",
+                                entry.level.saturating_sub(1), esc_xml(&href), esc_xml(&entry.title)
+                            ));
+                        }
+                        body.push_str("</ol></nav>\n");
+                    }
                     Block::Heading { level, spans, anchor } => {
                         let tag = format!("h{}", (*level).clamp(1, 5));
                         let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
@@ -308,7 +320,7 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
                 base64::engine::general_purpose::STANDARD.encode(&asset.bytes));
         }
     }
-    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.dir.as_deref());
+    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.dir.as_deref(), None);
     let lang = if rtl { "ar" } else { "en" };
     let dir = if rtl { "rtl" } else { "ltr" };
     let html = format!(

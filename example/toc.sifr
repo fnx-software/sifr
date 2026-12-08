@@ -1,0 +1,18 @@
+@theme(theme.toml)
+@toc[title = المحتويات, depth = 2]
+
+@pagebreak
+
+# الفصل الأول {#first}
+
+في أعماق المكتبة القديمة تبدأ الحكاية.
+
+## تفاصيل المكتبة
+
+تحتوي المكتبة على مخطوطات عديدة.
+
+@pagebreak
+
+# Chapter Two {#second}
+
+A second chapter in English.

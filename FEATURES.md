@@ -7,7 +7,7 @@
 - CLI delegates to the shared library parser, layout and renderers.
 - Unicode first-strong direction replaces script-range heuristics.
 - Regression tests cover mixed direction, includes, data, legacy formatting and four exports.
-- Unsupported paged blocks fail explicitly rather than being silently omitted. Images in EPUB remain unsupported.
+- Unsupported paged blocks fail explicitly rather than being silently omitted. Local PNG/JPEG images are now packaged in EPUB.
 - Build and visual verification are required before marking this phase complete.
 
 ## 🟢 تم إنجازه (v0.3)
@@ -56,9 +56,9 @@
 ### التوثيق
 - [x] `FEATURES.md` — هذا الملف
 - [x] `README.md`
-- [ ] `docs/syntax.md` — مرجع صيغة Sifr
-- [ ] `docs/theme.md` — مرجع الثيم
-- [ ] `docs/components.md` — دليل المكونات (قريباً)
+- [x] `docs/syntax.md` — مرجع صيغة Sifr
+- [x] `docs/theme.md` — مرجع الثيم
+- [x] `docs/components.md` — دليل المكونات (قريباً)
 
 ---
 
@@ -84,7 +84,7 @@
 - [ ] Font fallback chains
 
 ### References
-- [ ] Table of Contents (TOC) تلقائي
+- [x] Table of Contents: actual paged references, semantic heading links (CI pending)
 - [x] Basic automatic PDF/PNG page numbering (34 Rust tests pass on macOS and Linux)
 - [x] Basic named heading anchors and numeric page references (PDF/PNG; verification pending)
 - [ ] Footnotes
@@ -176,5 +176,7 @@
 ## v0.4 document blocks
 
 - [x] Paged table, quote, rule and code rendering; strict table/fence validation; cross-format example tests.
-- [ ] Verify all new tests and rendering. Images, PDF link annotations and strike decorations remain separate work.
+- [x] Paged Markdown and local raster assets, links, decorations and code highlighting pass Linux Rust CI at ed3e55f.
+- [ ] Verify complete v0.4 sample, visual QA, headers/footers and final release gates.
 - [x] Local raster assets, external PDF links, strike decorations and lexical highlighting implemented; pending CI and visual QA.
+- [x] Automatic TOC, generated IDs, actual page convergence and semantic links; validation pending.

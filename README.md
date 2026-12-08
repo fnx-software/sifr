@@ -425,10 +425,17 @@ HTML and reflowable EPUB export heading IDs when no page references are present.
 
 ### Paged Markdown blocks
 
-`example/markdown.sifr` demonstrates inline monospace, code blocks, blockquotes, rules and tables across PDF, PNG, HTML and EPUB. Paged tables have equal-width columns, wrapped cells, atomic rows and repeated headers; explicit RTL reverses column order. Oversize rows and unbreakable cells fail explicitly. Code blocks preserve indentation and blank lines, expand tabs to four spaces and reject overlong lines. Syntax highlighting is not implemented yet.
+`example/markdown.sifr` demonstrates inline monospace, code blocks, blockquotes, rules and tables across PDF, PNG, HTML and EPUB. Paged tables have equal-width columns, wrapped cells, atomic rows and repeated headers; explicit RTL reverses column order. Oversize rows and unbreakable cells fail explicitly. Code blocks preserve indentation and blank lines, expand tabs to four spaces and reject overlong lines. The basic lexical highlighter described below is available.
 
 ### Images, links and code highlighting
 
 Use `![Alternative text](picture.png "160") {caption="Illustration"}`. Local PNG/JPEG assets resolve relative to their source/include file, preserve aspect ratio, and are embedded in PDF, HTML and EPUB. PNG output draws the image as pixels. Images are bounded to 32 MiB and 16 million pixels per asset. Image-bearing documents use full layout in watch mode until asset-aware cache keys are implemented. Captions may flow to the next page; SVG, EXIF orientation handling and float images are not yet supported.
 
 External HTTP/HTTPS/mailto links get PDF annotations and visible underlines in paged output. Unsafe schemes are not activated. Strikethrough is drawn using shaped glyph ranges. Code blocks include a basic lexical highlighter for Rust, PHP, JavaScript/TypeScript, Python, JSON, TOML and SQL; not a complete language grammar. Unknown languages render plain monospace. Multiline lexical state and internal PDF destinations remain future work.
+
+
+### Automatic table of contents
+
+Place `@toc` or `@toc[title = Contents, depth = 3]` in the document. The depth is 1–5. Named heading IDs are preserved; missing ones are generated without collisions. PDF/PNG paginate until the page map is stable. HTML and EPUB use heading links instead of artificial page numbers. `example/toc.sifr` is a bilingual sample. TOC-containing documents use the safe full-layout path during watch. The table of contents is not a PDF outline yet.
+
+See [syntax](docs/syntax.md), [themes](docs/theme.md), and [components](docs/components.md) for the supported language subset.

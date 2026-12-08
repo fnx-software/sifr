@@ -88,6 +88,7 @@ pub fn parse_sifr_recursive(
             
             match cmd_name {
                 "@page" => page_overrides.extend(pairs),
+                "@toc" => blocks.push(super::toc::parse_toc(pairs)?),
                 "@circle" => {
                     let (mut cx, mut cy, mut r, mut pad) = (155.0_f32, -1.0_f32, 90.0_f32, 14.0_f32);
                     for (k, v) in pairs {
@@ -115,7 +116,10 @@ pub fn parse_sifr_recursive(
             i += 1; continue;
         }
         
-        if line.starts_with("@page[") {
+        if line == "@toc" || line.starts_with("@toc[") {
+            flush_para(&mut para_buf, blocks);
+            blocks.push(super::toc::parse_toc(if line == "@toc" { Vec::new() } else { parse_kv_block(&extract_arg(line)) })?);
+        } else if line.starts_with("@page[") {
             flush_para(&mut para_buf, blocks);
             page_overrides.extend(parse_kv_block(&extract_arg(line)));
         } else if line.starts_with("@include(") {

@@ -2,6 +2,8 @@ mod markdown;
 pub(crate) mod highlight;
 mod commands;
 mod references;
+mod toc;
+pub(crate) use toc::has_toc;
 pub(crate) use references::{resolve_spans, validate_references};
 
 // إعادة تصدير الدوال لتكون عامة على مستوى وحدة parser
@@ -60,8 +62,16 @@ struct MonsterBook {
     monsters: HashMap<String, Monster>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TocEntry {
+    pub level: u8,
+    pub title: String,
+    pub anchor: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
+    Toc { title: String, depth: u8, entries: Vec<TocEntry> },
     Heading { level: u8, spans: Vec<RichSpan>, anchor: Option<String> },
     Paragraph(Vec<RichSpan>),
     ListItem { ordered: bool, index: usize, spans: Vec<RichSpan> },
@@ -148,6 +158,7 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
             _ => {}
         }
     }
+    toc::populate_toc(&mut blocks);
     validate_references(&blocks)?;
     watched_files.sort();
     watched_files.dedup();

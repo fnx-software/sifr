@@ -184,7 +184,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         Ok(first_page)
     }
 
-    fn heading(&mut self, level: u8, spans: &[RichSpan]) -> Result<Option<usize>, String> {
+    pub(super) fn heading(&mut self, level: u8, spans: &[RichSpan]) -> Result<Option<usize>, String> {
         let theme = self.theme;
         let (size_delta, height_delta, color) = match level {
             1 => (11.0, 12.0, theme.accent_color),
@@ -301,6 +301,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         &mut self, block: &Block, monsters: &HashMap<String, Monster>,
     ) -> Result<(), String> {
         match block {
+            Block::Toc { .. } => return Err("TOC requires pagination resolution".into()),
             Block::PageBreak => {
                 if self.commands.len() > 1 { self.next_page(); }
             }
@@ -364,7 +365,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
 
 pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec<Vec<DrawCmd>>, String> {
     doc.theme.validate()?;
-    if !validate_references(&doc.blocks)? {
+    if !validate_references(&doc.blocks)? && !crate::parser::has_toc(&doc.blocks) {
         let mut flow = PageFlow::new(&doc.theme, font_system);
         for block in &doc.blocks {
             flow.push_block(block, &doc.monsters)?;
@@ -382,6 +383,7 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec
         let mut flow = PageFlow::new(&doc.theme, font_system);
         for block in &doc.blocks {
             match block {
+                Block::Toc { title, entries, .. } => flow.toc(title, entries, &known, initial)?,
                 Block::Paragraph(spans) => {
                     let resolved = Block::Paragraph(resolve_spans(spans, &known, initial)?);
                     flow.push_block(&resolved, &doc.monsters)?;
@@ -400,7 +402,7 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec
         }
         known = std::mem::take(&mut flow.anchor_pages);
     }
-    Err("Page references did not converge after 8 layout passes; simplify the reference layout".into())
+    Err("Page references or TOC did not converge after 8 layout passes; simplify the layout".into())
 }
 
 #[cfg(test)]

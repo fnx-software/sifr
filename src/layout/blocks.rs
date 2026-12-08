@@ -1,7 +1,8 @@
 //! Paged Markdown blocks. All measurements use the same shaper as text flow.
 //! Keep table rows atomic and repeat the header on each continuation page.
 
-use crate::parser::{detect_rtl, Block, RichSpan};
+use std::collections::HashMap;
+use crate::parser::{detect_rtl, Block, RichSpan, TocEntry};
 use super::flow::{LineStyle, PageFlow};
 use super::line_break::INITIAL_HINT;
 use super::text::spans_to_tokens;
@@ -196,4 +197,52 @@ impl PageFlow<'_, '_> {
         self.y += 9.0;
         Ok(())
     }
+
+    pub(super) fn toc(
+        &mut self, title: &str, entries: &[TocEntry], pages: &HashMap<String, u64>, initial: u64,
+    ) -> Result<(), String> {
+        self.clear_floats();
+        let title_spans = vec![RichSpan::plain(title)];
+        self.heading(2, &title_spans)?;
+        let rtl = detect_rtl(&title_spans, self.theme.dir.as_deref());
+        let number_style = LineStyle { size: self.theme.font_size, height: self.theme.line_height,
+            color: self.theme.accent_color, rtl: false };
+        for entry in entries {
+            let number = vec![RichSpan::plain(pages.get(&entry.anchor).copied().unwrap_or(initial).to_string())];
+            let number_width = self.measure.measure(self.fonts, &number, number_style.size, number_style.height, false);
+            let indent = (entry.level.saturating_sub(1) as f32) * 12.0;
+            let spans = vec![RichSpan::plain(&entry.title)];
+            let style = self.line_style(&spans);
+            let width = self.width - 2.0 * self.theme.margin - indent - number_width - 14.0;
+            if width <= 0.0 { return Err("TOC entry has insufficient width".into()); }
+            let tokens = spans_to_tokens(&spans);
+            let mut index = 0;
+            let mut hint = INITIAL_HINT;
+            let mut lines = Vec::new();
+            while index < tokens.len() {
+                let (next, line) = self.fit(&tokens, index, width, style, hint)
+                    .ok_or("TOC contains an unbreakable heading wider than its text area")?;
+                lines.push(line);
+                hint = next - index;
+                index = next;
+            }
+            self.ensure_room(lines.len().max(1) as f32 * style.height + 4.0)?;
+            let left = self.theme.margin;
+            let right = self.width - self.theme.margin;
+            let (a, b, number_x) = if rtl {
+                (left + number_width + 14.0, right - indent, left)
+            } else {
+                (left + indent, right - number_width - 14.0, right - number_width)
+            };
+            self.emit(number, number_x, number_x + number_width, number_style);
+            for line in lines {
+                self.emit(line, a, b, style);
+                self.y += style.height;
+            }
+            self.y += 4.0;
+        }
+        self.y += 9.0;
+        Ok(())
+    }
+
 }

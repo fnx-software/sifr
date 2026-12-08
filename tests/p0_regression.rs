@@ -595,3 +595,52 @@ fn external_links_and_strike_emit_geometry_without_unsafe_pdf_actions() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(fs::metadata(pdf).unwrap().len() > 0);
 }
+
+#[test]
+fn automatic_toc_resolves_pages_and_semantic_links() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    use std::io::Read;
+    let f = Fixture::new();
+    let path = f.write("toc.sifr", "@page[page_numbers = true, page_number_start = 5]\n@toc[depth = 2, title = Contents]\n\n@pagebreak\n# First {#first}\n\n## Subheading\n\n@pagebreak\n# Second {#second}\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let Block::Toc { entries, .. } = &doc.blocks[0] else { panic!("missing TOC") };
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[1].anchor, "sifr-heading-1");
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 3);
+    let toc_text: Vec<_> = pages[0].iter().filter_map(|cmd| match cmd {
+        DrawCmd::RichLine { spans, .. } => Some(plain_text(spans)),
+        _ => None,
+    }).collect();
+    assert!(toc_text.windows(2).any(|pair| pair[0] == "6" && pair[1] == "First"));
+    assert!(toc_text.windows(2).any(|pair| pair[0] == "7" && pair[1] == "Second"));
+    for format in ["pdf", "png", "html", "epub"] {
+        let target = f.0.join(format!("toc.{format}"));
+        let result = compile(&path, format, &target);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            let html = fs::read_to_string(target).unwrap();
+            assert!(html.contains("href=\"#sifr-heading-1\""));
+            assert!(html.contains("id=\"sifr-heading-1\""));
+        } else if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(target).unwrap()).unwrap();
+            let mut xhtml = String::new();
+            zip.by_name("OEBPS/chapter_1.xhtml").unwrap().read_to_string(&mut xhtml).unwrap();
+            assert!(xhtml.contains("chapter_2.xhtml#first"));
+            assert!(xhtml.contains("chapter_3.xhtml#second"));
+        }
+    }
+}
+
+#[test]
+fn toc_generated_anchors_do_not_collide_with_explicit_ids() {
+    let f = Fixture::new();
+    let path = f.write("toc.sifr", "@toc\n\n# Explicit {#sifr-heading-1}\n\n# Automatic\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let Block::Toc { entries, .. } = &doc.blocks[0] else { panic!("missing TOC") };
+    assert_eq!(entries[0].anchor, "sifr-heading-1");
+    assert_eq!(entries[1].anchor, "sifr-heading-2");
+    let invalid = f.write("invalid.sifr", "@toc[depth = 9]\n# Chapter\n");
+    assert!(load_document(&invalid, &PluginRegistry::new()).is_err());
+}

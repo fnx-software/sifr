@@ -48,6 +48,15 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         chapters.push((current_title, current_blocks));
     }
     
+    let mut anchor_paths = std::collections::HashMap::new();
+    for (index, (_, blocks)) in chapters.iter().enumerate() {
+        for block in blocks {
+            if let Block::Heading { anchor: Some(anchor), .. } = block {
+                anchor_paths.insert(anchor.clone(), format!("chapter_{}.xhtml#{anchor}", index + 1));
+            }
+        }
+    }
+
     // Package each local asset once, using safe deterministic archive paths.
     let mut assets = Vec::<(String, crate::assets::RasterAsset)>::new();
     let mut asset_paths = std::collections::HashMap::<String, String>::new();
@@ -109,7 +118,7 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     for (i, (title, cblocks)) in chapters.iter().enumerate() {
         let fname = format!("chapter_{}.xhtml", i + 1);
         let id = format!("ch{}", i + 1);
-        let body = blocks_to_html_body(cblocks, &doc.monsters, doc.theme.dir.as_deref());
+        let body = blocks_to_html_body(cblocks, &doc.monsters, doc.theme.dir.as_deref(), Some(&anchor_paths));
         publication_id.add(title.as_bytes());
         publication_id.add(body.as_bytes());
         let xhtml = format!(
