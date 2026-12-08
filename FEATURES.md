@@ -213,3 +213,8 @@
 - [~] Bounded declarative bar charts, visual PDF/PNG/HTML output and EPUB data tables; CI pending.
 - [ ] Tabs, richer charts, animations, runtime, additional exporters and GUI.
 - [~] Local-only live HTML preview with dependency refresh, last-good document retention, fixed routes and host validation; CLI integration test added, CI pending.
+
+## v0.8 stabilization
+
+- [x] v0.7 at 962d930: 79 Rust tests on macOS/Linux, actual loopback preview integration, representative PDF parity and five EPUBCheck samples passed. User PDF confirms crop marks, actual internal destination, and readable chart/accordion.
+- [~] Exclusive staged output, dependency and symlink checks at renderer boundary, all-page PNG staging and failure regressions (CI pending).

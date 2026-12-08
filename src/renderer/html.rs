@@ -1,4 +1,3 @@
-use std::fs;
 use std::collections::HashMap;
 use std::path::Path;
 use crate::parser::{Block, LoadedDoc, Monster, RichSpan, first_strong_direction};
@@ -382,7 +381,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
 
 fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     let html = render_document(doc)?;
-    fs::write(out_path, html).map_err(|e| format!("Failed to write HTML: {e}"))
+    super::output::write_atomic(out_path, html.as_bytes(), &doc.watched_files)
 }
 
 pub(crate) fn render_document(doc: &LoadedDoc) -> Result<String, String> {

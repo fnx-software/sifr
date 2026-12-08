@@ -94,11 +94,7 @@ fn compile_inner(
     let doc = load_document(input, &PluginRegistry::new())?;
     validate_output(&doc.blocks, format)?;
     let out_path = output.map(PathBuf::from).unwrap_or_else(|| default_output_path(input, format));
-    if let Ok(existing) = fs::canonicalize(&out_path) {
-        if doc.watched_files.contains(&existing) {
-            return Err(format!("Output would overwrite source dependency: {}", out_path.display()));
-        }
-    }
+    crate::renderer::check_target(&out_path, &doc.watched_files)?;
     let parse = t0.elapsed();
     let mut layout = Duration::ZERO;
     let mut reuse = None;

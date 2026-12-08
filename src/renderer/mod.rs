@@ -1,3 +1,5 @@
+mod output;
+pub(crate) use output::check_target;
 mod pdf;
 mod html;
 mod epub;

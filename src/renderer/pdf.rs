@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::f32::consts::TAU;
-use std::fs;
 use std::path::Path;
 use cosmic_text::{fontdb, Buffer, FontSystem, Metrics};
 use krilla::color::rgb;
@@ -388,10 +387,7 @@ fn export_pdf(
     }
     
     let pdf_bytes = document.finish().map_err(|e| format!("Failed to generate PDF: {e:?}"))?;
-    let tmp = out_path.with_extension("tmp.pdf");
-    fs::write(&tmp, pdf_bytes).map_err(|e| format!("Failed to write PDF: {e}"))?;
-    fs::rename(&tmp, out_path).map_err(|e| format!("Failed to save PDF: {e}"))?;
-    Ok(())
+    super::output::write_atomic(out_path, &pdf_bytes, &doc.watched_files)
 }
 
 

@@ -1183,3 +1183,58 @@ fn malformed_interactive_directives_are_rejected() {
         assert!(load_document(&p, &PluginRegistry::new()).is_err(), "{source}");
     }
 }
+
+
+#[test]
+fn export_never_touches_legacy_temporary_file_names() {
+    let f = Fixture::new();
+    let source = f.write("book.sifr", "# Safe output\nText.\n");
+    for format in ["pdf", "png", "html", "epub"] {
+        let legacy = f.write(&format!("book.tmp.{format}"), "DO NOT MODIFY");
+        let output = f.0.join(format!("book.{format}"));
+        let result = compile(&source, format, &output);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(fs::read_to_string(legacy).unwrap(), "DO NOT MODIFY");
+    }
+    assert!(!fs::read_dir(&f.0).unwrap().any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with(".sifr-")));
+}
+
+#[test]
+fn multi_page_png_rejects_dependency_collision_before_replacing_any_page() {
+    let f = Fixture::new();
+    let dependency = f.write("book_p2.png", "Text from an included source.\n");
+    let previous = f.write("book_p1.png", "previous export");
+    let source = f.write("book.sifr", "# First\nText.\n@pagebreak\n@include(book_p2.png)\n");
+    let result = compile(&source, "png", &f.0.join("book.png"));
+    assert!(!result.status.success());
+    assert_eq!(fs::read_to_string(dependency).unwrap(), "Text from an included source.\n");
+    assert_eq!(fs::read_to_string(previous).unwrap(), "previous export");
+}
+
+#[cfg(unix)]
+#[test]
+fn output_symlinks_and_hardlink_aliases_are_rejected() {
+    let f = Fixture::new();
+    let source = f.write("book.sifr", "# Original\n");
+    let hard = f.0.join("hard.html");
+    let soft = f.0.join("soft.html");
+    fs::hard_link(&source, &hard).unwrap();
+    std::os::unix::fs::symlink(&source, &soft).unwrap();
+    for output in [hard, soft] {
+        assert!(!compile(&source, "html", &output).status.success());
+        assert_eq!(fs::read_to_string(&source).unwrap(), "# Original\n");
+    }
+}
+
+#[test]
+fn failed_epub_keeps_last_successful_output_and_removes_stage() {
+    let f = Fixture::new();
+    let source = f.write("book.sifr", "# A book\n");
+    let output = f.write("book.epub", "last successful output");
+    let result = Command::new(env!("CARGO_BIN_EXE_sifr"))
+        .args(["compile"]).arg(source).args(["-f", "epub", "-o"]).arg(&output)
+        .env("SOURCE_DATE_EPOCH", "not-a-timestamp").output().unwrap();
+    assert!(!result.status.success());
+    assert_eq!(fs::read_to_string(output).unwrap(), "last successful output");
+    assert!(!fs::read_dir(&f.0).unwrap().any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with(".sifr-")));
+}

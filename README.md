@@ -518,3 +518,8 @@ sifr preview example/interactive.sifr --port 8787
 ```
 
 Open the announced `http://127.0.0.1:8787/` address. It polls dependencies, replaces the HTML preview only after successful changes, and shows errors while keeping the last good document. This is a local development server: loopback binding, strict Host checking, fixed routes, iframe sandbox and content security policy. It does not expose source files, upload endpoints or arbitrary scripting. Stop it with Ctrl+C. It previews reflowable HTML, not the paged PDF/PNG geometry; use `watch -f pdf` for print output.
+
+
+### Output safety
+
+All renderers stage output in exclusively created files beside the destination, then rename after successful rendering. Source dependencies, symbolic links, and Unix hard-link aliases are rejected, including derived multipage PNG names. All PNG pages are rendered before publishing any; final renames are per-file, not a group transaction. Obsolete page files from previous exports are not deleted automatically. Compile only trusted local source documents: includes and asset paths intentionally access the local filesystem.
