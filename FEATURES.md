@@ -44,14 +44,14 @@
 ## 🟡 قيد التنفيذ (v0.4)
 
 ### Markdown (توسعة)
-- [ ] Images: `![alt](path)` + resize + caption
-- [ ] Links: `[text](url)` — PDF annotations + HTML `<a>`
+- [x] Local PNG/JPEG, width, caption, all four formats (verification pending)
+- [x] External HTTP/HTTPS/mailto PDF annotations and HTML/EPUB links (verification pending)
 - [x] Inline code (monospace paged and semantic; CI pending): `` `code` ``
-- [ ] Code blocks: monospace paged rendering and preserved indentation implemented; syntax highlighting pending
+- [x] Code blocks: basic lexical highlighting for common languages, preserved indentation (verification pending; full grammar deferred)
 - [x] Tables: equal-width paged columns, wrapped cells, atomic rows, repeated headers, RTL order (CI pending)
 - [x] Blockquotes: `> quote` (paged and semantic; CI pending)
 - [x] Horizontal rules: `---` (paged and semantic; CI pending)
-- [ ] Strikethrough: `~~text~~`
+- [x] Strikethrough: semantic/paged glyph-range decoration (verification pending)
 
 ### التوثيق
 - [x] `FEATURES.md` — هذا الملف
@@ -177,3 +177,4 @@
 
 - [x] Paged table, quote, rule and code rendering; strict table/fence validation; cross-format example tests.
 - [ ] Verify all new tests and rendering. Images, PDF link annotations and strike decorations remain separate work.
+- [x] Local raster assets, external PDF links, strike decorations and lexical highlighting implemented; pending CI and visual QA.

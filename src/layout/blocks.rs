@@ -69,7 +69,7 @@ impl PageFlow<'_, '_> {
         Ok(())
     }
 
-    pub(super) fn code_block(&mut self, code: &str) -> Result<(), String> {
+    pub(super) fn code_block(&mut self, lang: &str, code: &str) -> Result<(), String> {
         self.clear_floats();
         let size = self.theme.font_size * 0.85;
         let height = self.theme.line_height.max(size + 4.0);
@@ -79,7 +79,7 @@ impl PageFlow<'_, '_> {
         // Preserve indentation and blank lines. Expand tabs to four spaces.
         // Long code lines are rejected rather than clipped or silently broken.
         for line in code.split('\n') {
-            let spans = vec![RichSpan { code: true, ..RichSpan::plain(line.replace('\t', "    ")) }];
+            let spans = crate::parser::highlight::highlight_line(lang, &line.replace('\t', "    "));
             if self.measure.measure(self.fonts, &spans, size, height, false) > right - left {
                 return Err("Code line exceeds the available width; break the line or reduce the font size".into());
             }

@@ -135,10 +135,14 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     }
 
     pub(super) fn emit(&mut self, spans: Vec<RichSpan>, start: f32, end: f32, style: LineStyle) {
+        let decorations = if spans.iter().any(|span| span.strikethrough || span.link.is_some()) {
+            self.measure.decorations(self.fonts, &spans, style.size, style.height, style.rtl, start, end, self.y, style.color)
+        } else { Vec::new() };
         self.commands.push(DrawCmd::RichLine {
             spans, x_start: start, x_end: end, y: self.y, font_size: style.size,
             line_height: style.height, color: style.color, rtl: style.rtl,
         });
+        self.commands.extend(decorations);
     }
 
     pub(super) fn wrap(
@@ -323,7 +327,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
                 self.statblock(monster)?;
             }
             Block::Image { path, width, caption, .. } => self.image(path, *width, caption.as_deref())?,
-            Block::CodeBlock { code, .. } => self.code_block(code)?,
+            Block::CodeBlock { lang, code } => self.code_block(lang, code)?,
             Block::Table { headers, rows } => self.table(headers, rows)?,
             Block::Blockquote(inner) => self.quote(inner)?,
             Block::HorizontalRule => self.rule()? ,

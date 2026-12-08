@@ -15,6 +15,7 @@ use crate::parser::RichSpan;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DrawCmd {
+    Link { x: f32, y: f32, w: f32, h: f32, url: String },
     Image { asset: crate::assets::RasterAsset, x: f32, y: f32, w: f32, h: f32 },
     Rect { x: f32, y: f32, w: f32, h: f32, color: [u8; 3] },
     Circle { cx: f32, cy: f32, r: f32, color: [u8; 3] },
@@ -39,4 +40,11 @@ pub struct PositionedGlyph {
     pub glyph_id: u16,
     pub start: usize,
     pub end: usize,
+    pub color: [u8; 3],
+}
+
+pub(crate) fn safe_external_link(url: &str) -> bool {
+    if url.chars().any(|c| c.is_control() || c.is_whitespace()) { return false; }
+    let lower = url.to_ascii_lowercase();
+    ["https://", "http://", "mailto:"].iter().any(|prefix| lower.strip_prefix(prefix).is_some_and(|rest| !rest.is_empty()))
 }

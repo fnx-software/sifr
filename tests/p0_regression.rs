@@ -575,3 +575,23 @@ fn invalid_images_fail_instead_of_exporting_broken_content() {
         assert!(!output.exists());
     }
 }
+
+
+#[test]
+fn external_links_and_strike_emit_geometry_without_unsafe_pdf_actions() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let path = f.write("links.sifr", "Visit [Example](https://example.com) and ~~old text~~.\n\n[Unsafe](javascript:alert)\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert!(pages.iter().flatten().any(|cmd| matches!(cmd, DrawCmd::Link { url, w, h, .. }
+        if url == "https://example.com" && *w > 0.0 && *h > 0.0)));
+    assert!(!pages.iter().flatten().any(|cmd| matches!(cmd, DrawCmd::Link { url, .. }
+        if url.starts_with("javascript:"))));
+    assert!(pages.iter().flatten().filter(|cmd| matches!(cmd, DrawCmd::Rect { h, .. } if *h < 2.0)).count() >= 2);
+    let pdf = f.0.join("links.pdf");
+    let output = compile(&path, "pdf", &pdf);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(fs::metadata(pdf).unwrap().len() > 0);
+}

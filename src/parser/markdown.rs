@@ -63,6 +63,7 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
                             strikethrough: false,
                             code: false,
                             link: Some(url),
+                            foreground: None,
                         });
                         i = cp + 1;
                         continue;
@@ -84,6 +85,7 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
                         strikethrough: true,
                         code: false,
                         link: None,
+                            foreground: None,
                     });
                     i = end + 2;
                     continue;
@@ -104,6 +106,7 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
                         strikethrough: false,
                         code: true,
                         link: None,
+                            foreground: None,
                     });
                     i = i + 1 + end + 1;
                     continue;
@@ -149,6 +152,7 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
                         strikethrough: false,
                         code: false,
                         link: None,
+                            foreground: None,
                     });
                     i = end + 3;
                     continue;
@@ -173,6 +177,7 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
                         strikethrough: false,
                         code: false,
                         link: None,
+                            foreground: None,
                     });
                     i = end + 2;
                     continue;
@@ -199,6 +204,7 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
                         strikethrough: false,
                         code: false,
                         link: None,
+                            foreground: None,
                     });
                     i = i + 1 + end + 1;
                     continue;

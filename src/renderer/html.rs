@@ -114,8 +114,8 @@ code {{
     font-size: 0.9em;
 }}
 pre {{
-    background: #2d2d2d;
-    color: #f8f8f2;
+    background: #f4f2ed;
+    color: #202124;
     padding: 1rem;
     border-radius: 6px;
     overflow-x: auto;
@@ -243,10 +243,17 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         ));
                     }
                     Block::CodeBlock { lang, code } => {
+                        let highlighted = code.split('\n').map(|line| {
+                            crate::parser::highlight::highlight_line(lang, line).iter().map(|span| {
+                                let text = esc_xml(&span.text);
+                                if let Some(color) = span.foreground {
+                                    format!("<span style=\"color:{}\">{text}</span>", rgb_hex(color))
+                                } else { text }
+                            }).collect::<Vec<_>>().join("")
+                        }).collect::<Vec<_>>().join("\n");
                         body.push_str(&format!(
                             "<pre><code class=\"language-{}\">{}</code></pre>\n",
-                            esc_xml(lang),
-                            esc_xml(code)
+                            esc_xml(lang), highlighted
                         ));
                     }
                     Block::Table { headers, rows } => {

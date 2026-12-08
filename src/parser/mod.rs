@@ -1,4 +1,5 @@
 mod markdown;
+pub(crate) mod highlight;
 mod commands;
 mod references;
 pub(crate) use references::{resolve_spans, validate_references};
@@ -26,6 +27,7 @@ pub struct RichSpan {
     pub strikethrough: bool,
     pub code: bool,
     pub link: Option<String>,
+    pub foreground: Option<[u8; 3]>,
 }
 
 impl RichSpan {
@@ -37,6 +39,7 @@ impl RichSpan {
             strikethrough: false,
             code: false,
             link: None,
+            foreground: None,
         }
     }
 }
