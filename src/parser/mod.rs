@@ -1,6 +1,7 @@
 mod markdown;
 pub(crate) mod highlight;
 mod commands;
+mod components;
 mod layout_directives;
 pub use layout_directives::{FloatShape, FloatSide, FloatSpec, GridSpec, PlaceSpec, SideNoteSpec};
 mod references;
@@ -62,6 +63,8 @@ pub struct Monster {
 struct MonsterBook {
     #[serde(default)]
     monsters: HashMap<String, Monster>,
+    #[serde(default)]
+    components: HashMap<String, components::ComponentDefinition>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,6 +76,7 @@ pub struct TocEntry {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
+    Component { name: String, params: HashMap<String, String> },
     Float(FloatSpec),
     Grid(GridSpec),
     Place(PlaceSpec),
@@ -158,6 +162,7 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
     apply_page_kv(&mut theme, &page_overrides)?;
     theme.validate()?;
     let mut monsters = HashMap::new();
+    let mut components = HashMap::new();
     let mut loaded_data = HashSet::new();
     for path in data_paths {
         let canonical = std::fs::canonicalize(&path)
@@ -167,12 +172,24 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
             .map_err(|e| format!("Cannot read data file {}: {e}", canonical.display()))?;
         let book: MonsterBook = toml::from_str(&raw)
             .map_err(|e| format!("Invalid data file {}: {e}", canonical.display()))?;
+        for (name, definition) in book.components {
+            definition.validate(&name)?;
+            if components.insert(name.clone(), definition).is_some() {
+                return Err(format!("Duplicate component: {name}"));
+            }
+        }
         for (id, monster) in book.monsters {
             if monsters.insert(id.clone(), monster).is_some() {
                 return Err(format!("Duplicate monster ID: {id}"));
             }
         }
         watched_files.push(canonical);
+    }
+    for block in &mut blocks {
+        if let Block::Component { name, params } = block {
+            let definition = components.get(name).ok_or_else(|| format!("Unknown component: {name}"))?;
+            *block = definition.expand(name, params)?;
+        }
     }
     for block in &blocks {
         match block {

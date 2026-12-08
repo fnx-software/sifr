@@ -933,3 +933,45 @@ fn positioned_boxes_and_sidenotes_validate_and_preserve_body_flow() {
         assert!(layout_pages(&doc, &mut FontSystem::new()).is_err(), "{source}");
     }
 }
+
+
+#[test]
+fn toml_components_expand_defaults_and_literal_values_in_all_formats() {
+    let f = Fixture::new();
+    f.write("components.toml", include_str!("../example/components.toml"));
+    let source = "@data(components.toml)\n# Components\n@component[monster]{name=\"Red, Dragon\",hp=256}\n@component[monster]{name=\"**literal**\",hp=100,ac=17}\n";
+    let path = f.write("components.sifr", source);
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.watched_files.len(), 2);
+    let grids: Vec<_> = doc.blocks.iter().filter_map(|b| match b {
+        Block::Grid(grid) => Some(grid), _ => None
+    }).collect();
+    assert_eq!(grids.len(), 2);
+    assert_eq!(plain_text(&grids[0].cells[0]), "Red, Dragon");
+    assert_eq!(plain_text(&grids[0].cells[2]), "AC: 19");
+    assert_eq!(plain_text(&grids[1].cells[0]), "**literal**");
+    for format in ["pdf","png","html","epub"] {
+        let output = f.0.join(format!("components.{format}"));
+        let result = compile(&path, format, &output);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            assert!(fs::read_to_string(output).unwrap().contains("**literal**"));
+        }
+    }
+}
+
+#[test]
+fn invalid_components_fail_with_explicit_errors() {
+    let f = Fixture::new();
+    f.write("components.toml", include_str!("../example/components.toml"));
+    for invocation in [
+        "@component[missing]{hp=256}",
+        "@component[monster]{name=Dragon}",
+        "@component[monster]{name=Dragon,hp=256,extra=1}",
+        "@component[monster]{name=Dragon,hp=256,hp=100}",
+        "@component[monster]{name=Dragon,hp=256",
+    ] {
+        let path = f.write("invalid.sifr", &format!("@data(components.toml)\n{invocation}\n"));
+        assert!(load_document(&path, &PluginRegistry::new()).is_err(), "{invocation}");
+    }
+}

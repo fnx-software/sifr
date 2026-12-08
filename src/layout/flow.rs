@@ -456,6 +456,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         &mut self, block: &Block, monsters: &HashMap<String, Monster>,
     ) -> Result<(), String> {
         match block {
+            Block::Component { .. } => return Err("Component must be expanded by load_document before layout".into()),
             Block::Float(spec) => self.place_float(spec)?,
             Block::Grid(spec) => self.grid(spec)?,
             Block::Place(spec) => self.place_text(spec)?,

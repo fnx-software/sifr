@@ -233,6 +233,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
                         body.push_str(&format!("<p{dir_attr}>{}</p>\n", spans_to_html(spans)));
                     }
+                    Block::Component { .. } => unreachable!("semantic validation rejects unexpanded components"),
                     Block::Float(spec) => {
                         use crate::parser::{FloatShape, FloatSide};
                         let side = if spec.side == FloatSide::Start { "inline-start" } else { "inline-end" };
@@ -370,6 +371,7 @@ pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> 
     }
     for block in blocks {
         match block {
+            Block::Component { .. } => return Err("Component must be expanded by load_document before export".into()),
             Block::Float(spec) => spec.validate()?,
             Block::Grid(spec) => spec.validate()?,
             Block::Place(spec) => spec.validate()?,

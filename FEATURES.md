@@ -65,10 +65,10 @@
 ## 🔵 مخطط له (v0.5)
 
 ### Components System
-- [ ] تعريف مكونات مخصصة في TOML
-- [ ] `@component[name]{...}` syntax
-- [ ] Component parameters + defaults
-- [ ] Component templates (Handlebars)
+- [x] TOML declarative grid components (CI pending)
+- [x] `@component[name]{...}` syntax (CI pending)
+- [x] Validated component parameters + defaults (CI pending)
+- [~] Bounded `{{parameter}}` interpolation into inline Markdown; full Handlebars/file templates pending
 
 ### Layout Engine
 - [~] Grid: bounded equal-width rich-text card grids with wrapped cells and atomic rows; spans/nested blocks pending
@@ -192,3 +192,5 @@
 - [x] v0.5 columns: 57 Rust tests passed on macOS and Linux CI, benchmark and representative PDF parity passed at ecdb67e.
 - [~] New column-local floats, rich-text card grids and mixed-language TOC alignment; 62 tests pass on macOS/Linux; benchmark passed.
 - [~] Independent paragraph direction and opt-in widow control; page-coordinate text overlays and stacked marginal notes. CI and visual verification pending.
+- [x] a4dc99c: 66 Rust tests pass in Linux CI, including independent paragraph direction, widow control, positioned boxes and marginal notes; new visual QA pending.
+- [~] Reusable TOML grid components with checked parameters/defaults and literal interpolation; CI pending.
