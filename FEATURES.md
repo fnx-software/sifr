@@ -137,5 +137,8 @@
 - [x] Commit e430bd0: 17 Rust tests pass on macOS and Linux CI; release builds pass.
 - [x] Benchmark harness now rejects identical binaries and isolates baseline and candidate target directories.
 - [x] Add opt-in startup, parse, layout and render timing diagnostics.
-- [ ] Confirm corrected baseline/candidate benchmark results and visual output parity.
+- [x] Corrected benchmark: distinct binaries, 18 Rust tests and 2 harness tests pass (bb6a46a).
+- [x] On macOS, measured 2.63x repeated PDF, 1.43x varied PDF, 3.62–4.04x HTML and 3.50–3.70x EPUB; Linux CI independently confirms speedups.
+- [x] Adaptive prefix fitting with exact candidate measurements and differential regression tests.
+- [ ] Confirm adaptive fitting CI, incremental performance gain against bb6a46a, and visual output parity.
 - [ ] Compare cold and warm Cargo build profiles under equivalent conditions.

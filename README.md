@@ -302,8 +302,14 @@ cached release build; measure the same revisions under comparable cache conditio
 
 CI benchmark timing is informational, not a flaky pass/fail threshold.
 
-The paged flow retains exact greedy line measurements, with a bounded
-per-document width cache and reusable shaping buffer. PDF and PNG shape each
+The paged flow uses adaptive prefix search with exact contextual line measurements,
+a bounded per-document width cache and reusable shaping buffer. Each selected line
+is measured to fit and its adjacent longer prefix is checked when one exists.
+For unusual non-monotonic font shaping, line breaks may differ from exhaustive
+greedy scanning; multilingual regression tests compare representative cases. PDF and PNG shape each
 rendered line once, and semantic exports no longer initialize system fonts.
 Unbreakable words wider than a clear line now fail explicitly instead of
 overflowing; automatic grapheme splitting is not implemented.
+
+For isolating the adaptive line-breaking change, compare against commit `bb6a46a`
+instead of `8152923`. The CI benchmark now uses that verified intermediate revision.

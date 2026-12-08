@@ -2,6 +2,7 @@ use cosmic_text::FontSystem;
 use crate::parser::{detect_rtl, Block, LoadedDoc, Monster, RichSpan};
 use crate::theme::Theme;
 use super::{CircleObstacle, DrawCmd};
+use super::line_break::{fit_prefix, INITIAL_HINT};
 use super::text::{spans_to_tokens, tokens_to_line_spans, RichToken, WidthMeasurer};
 
 #[derive(Clone, Copy)]
@@ -82,21 +83,17 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         (start, end)
     }
 
-    // Retain greedy line breaking and exact contextual shaping. Repeated
-    // candidates use the bounded cache; never estimate width from character count.
-    fn fit(&mut self, tokens: &[RichToken], start: usize, width: f32, style: LineStyle)
+    // Search near the last successful line length and bracket the boundary
+    // with exact contextual measurements. Never emit an estimated-width line.
+    fn fit(&mut self, tokens: &[RichToken], start: usize, width: f32, style: LineStyle, hint: usize)
         -> Option<(usize, Vec<RichSpan>)>
     {
-        let mut best = None;
-        for end in start + 1..=tokens.len() {
-            let spans = tokens_to_line_spans(&tokens[start..end]);
-            let w = self.measure.measure(self.fonts, &spans, style.size, style.height, style.rtl);
-            if w > width {
-                break;
-            }
-            best = Some((end, spans));
-        }
-        best
+        let count = fit_prefix(tokens.len() - start, hint, |count| {
+            let spans = tokens_to_line_spans(&tokens[start..start + count]);
+            self.measure.measure(self.fonts, &spans, style.size, style.height, style.rtl) <= width
+        })?;
+        let end = start + count;
+        Some((end, tokens_to_line_spans(&tokens[start..end])))
     }
 
     fn emit(&mut self, spans: Vec<RichSpan>, start: f32, end: f32, style: LineStyle) {
@@ -112,15 +109,16 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     ) -> Result<(), String> {
         let tokens = spans_to_tokens(spans);
         let mut index = 0;
+        let mut hint = INITIAL_HINT;
         while index < tokens.len() {
             self.ensure_room(style.height)?;
             let (start, end) = self.span(style, left_pad, right_pad);
-            let fit = if end > start { self.fit(&tokens, index, end - start, style) } else { None };
+            let fit = if end > start { self.fit(&tokens, index, end - start, style, hint) } else { None };
             let Some((next, line)) = fit else {
                 // If a float blocks the first word, advance to a usable line.
                 // If it cannot fit on a clear page, fail rather than clip it.
                 let full_width = self.width - 2.0 * self.theme.margin - left_pad - right_pad;
-                if self.obstacles.is_empty() || self.fit(&tokens[index..index + 1], 0, full_width, style).is_none() {
+                if self.obstacles.is_empty() || self.fit(&tokens[index..index + 1], 0, full_width, style, 1).is_none() {
                     return Err("Unbreakable text is wider than the available line; split the word or reduce the font size".to_string());
                 }
                 self.y += style.height;
@@ -135,6 +133,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             }
             self.emit(line, start, end, style);
             self.y += style.height;
+            hint = next - index;
             index = next;
         }
         self.y += after_gap;
@@ -200,12 +199,14 @@ impl<'a, 'f> PageFlow<'a, 'f> {
                 color, rtl: detect_rtl(&spans, theme.dir.as_deref()) };
             let tokens = spans_to_tokens(&spans);
             let mut i = 0;
+            let mut hint = INITIAL_HINT;
             while i < tokens.len() {
-                let Some((next, line)) = self.fit(&tokens, i, end - start, style) else {
+                let Some((next, line)) = self.fit(&tokens, i, end - start, style, hint) else {
                     return Err("StatBlock contains text wider than its card".to_string());
                 };
                 total += style.height.max(24.0);
                 rows.push((line, style));
+                hint = next - i;
                 i = next;
             }
         }
@@ -256,4 +257,56 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec
     }
     flow.pages.push(flow.commands);
     Ok(flow.pages)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adaptive_breaks_match_greedy_on_bilingual_styled_text() {
+        let mut fonts = FontSystem::new();
+        let theme = Theme::default();
+        let mut flow = PageFlow::new(&theme, &mut fonts);
+        let fixtures = [
+            vec![RichSpan::plain("The explorers read the manuscript near the ancient castle. Numbers 123 and punctuation: words.")],
+            vec![RichSpan::plain("في أعماق المكتبة القديمة تتراكم المخطوطات والقصص. يقرأ الباحثون النص العربي مع الأرقام 123 والرموز.")],
+            vec![
+                RichSpan::plain("Arabic العربية "),
+                RichSpan { bold: true, ..RichSpan::plain("كتاب bold نص") },
+                RichSpan::plain(" -- 12.34: "),
+                RichSpan { italic: true, ..RichSpan::plain("English and العربية.") },
+                RichSpan::plain(" More words in mixed direction."),
+            ],
+        ];
+        for spans in &fixtures {
+            let tokens = spans_to_tokens(spans);
+            for rtl in [false, true] {
+                let style = LineStyle { size: 12.0, height: 18.0, color: [0; 3], rtl };
+                for width in [85.0, 125.0, 220.0, 360.0, 480.0] {
+                    let mut index = 0;
+                    let mut hint = INITIAL_HINT;
+                    while index < tokens.len() {
+                        let mut expected = None;
+                        for end in index + 1..=tokens.len() {
+                            let candidate = tokens_to_line_spans(&tokens[index..end]);
+                            let measured = flow.measure.measure(flow.fonts, &candidate, style.size, style.height, style.rtl);
+                            if measured > width {
+                                break;
+                            }
+                            expected = Some(end);
+                        }
+                        let actual = flow.fit(&tokens, index, width, style, hint);
+                        assert_eq!(actual.as_ref().map(|(end, _)| *end), expected,
+                            "rtl={rtl}, width={width}, index={index}");
+                        let Some((end, line)) = actual else { break; };
+                        assert!(flow.measure.measure(flow.fonts, &line, style.size, style.height, style.rtl) <= width);
+                        hint = end - index;
+                        index = end;
+                    }
+                }
+            }
+        }
+    }
 }
