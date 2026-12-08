@@ -250,7 +250,7 @@ cargo clippy          # lint
 
 **v0.4 (قيد التطوير)**: Markdown كامل + توثيق
 **v0.5**: Components system + Layout engine
-**v0.6**: Interactive HTML + GUI
+**Studio direction**: Rust + Tauri desktop editor, reusing the existing engine
 
 ---
 
@@ -548,3 +548,8 @@ Use `Text[^source]` and a one-line definition `[^source]: **Source information**
 ### Release candidate
 
 The branch `release/v1.0-rc` uses version `1.0.0-rc.1`. `sifr check example/editable.sifr -f docx` performs a real export in an exclusive disposable directory and publishes nothing to the project. `sifr preview example/book-apparatus.sifr -f pdf` serves the fixed-layout preview. See [CHANGELOG](CHANGELOG.md), [release gates](docs/release.md), and [DOCX format limits](docs/docx.md). Stable publishing and registry release are deliberately manual after validation.
+
+
+### Document effects
+
+Optional `[effects.text_shadow]` and `[effects.box_shadow]` theme tables provide offset, blur, RGB color and opacity. See `example/effects.toml`, `example/effects.sifr` and [effects](docs/effects.md). PDF and PNG share a bounded soft-shadow raster pass; the foreground remains vector text in PDF. Box shadows apply only to grid/component cards, stat blocks and positioned text frames. HTML uses CSS; EPUB and DOCX preserve editable/readable content without decorative shadows. No effect is enabled by default. Sifr Studio will use Rust + Tauri, not Flutter; see [architecture](docs/architecture.md) and [Studio](docs/studio.md).

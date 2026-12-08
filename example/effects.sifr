@@ -1,0 +1,12 @@
+@theme(effects.toml)
+
+# فن التنضيد
+
+Text shadow — searchable vector text above a soft shadow.
+
+@grid[columns=2,gap=18]
+@cell **الطباعة** — تصميم مرن
+@cell **Design** — reusable cards
+@endgrid
+
+@place[x=120,y=350,width=350,height=100,text=**صندوق نصي | Text frame**]

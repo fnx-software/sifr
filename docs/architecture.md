@@ -1,0 +1,30 @@
+# Sifr engine architecture and simplicity rules
+
+Decision: keep a single Rust library and thin CLI; Studio will be a separate Rust + Tauri application using that library. Do not add Tauri, npm packages or a second layout engine to the CLI crate. Do not split the library into many crates until a real build or dependency boundary requires it.
+
+## Existing boundaries
+
+| Module | Responsibility |
+|---|---|
+| parser | Read source/data/includes, validate and lower declarative blocks |
+| theme | Typed visual configuration and bounded validation |
+| layout | Shaping, flow, pagination, geometry and incremental checkpoints |
+| renderer | Translate existing drawing commands or semantic blocks to output formats |
+| cli | Compile, check, watch and local preview orchestration |
+| future Studio | Edit project source and theme, call Rust engine, present outputs |
+
+Keep one authoritative layout and one source model. Paged PDF/PNG share geometry; semantic exporters preserve content with documented fallbacks. Effects are paint-only and must not change pagination. Reuse current dependencies before adding a new one. Keep the zero-effect path unchanged. Never interpret author values as arbitrary code.
+
+## Avoid complexity creep
+
+Do not attempt full Adobe InDesign parity as the first stable release. Prioritize a real Arabic/English book, magazine, and RPG page as acceptance fixtures. Next style increment: paragraph, character and object style definitions; inheritance must be bounded and acyclic if introduced. Do not add a full CSS cascade, a new scripting language, separate AST per exporter, microservices, a database for local files, a plugin marketplace, or a second GUI toolkit. Extract shared functions when actual duplication emerges rather than adding hypothetical interfaces. Freeze a narrow stable syntax, keep optional features opt-in, and maintain the capability matrix and regression tests. A new feature must specify validation, fallback, visual fixture, resource bounds and unchanged baseline performance. Retain Cargo dependencies and release-candidate checks.
+
+## Publication priority
+
+1. Robust Arabic/Unicode search/copy, font fallback and predictable pagination.
+2. Named paragraph/character/object styles, text-frame padding, border/fill, opacity, alignment and spacing; then images with reusable cropping/fitting.
+3. Facing pages, inner/outer margins, master pages, running elements, column balancing and page-bottom footnotes.
+4. Printer-specific ICC, CMYK, effective image DPI and independent PDF/X validation.
+5. Additional drop/inner shadows, glows, gradients and decorative effects only with actual demand.
+
+These are priorities, not implemented claims. Do not build IDML import, complete desktop-publishing parity, or arbitrary effects until core use cases prove the need.

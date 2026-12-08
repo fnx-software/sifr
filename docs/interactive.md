@@ -10,7 +10,7 @@ Native HTML details/summary disclosures require no script. A disclosure always e
 @endchart
 ```
 
-The local server starts with `sifr preview example/interactive.sifr --port 8787`. Open the displayed loopback URL and edit the source or included data/theme/images. It checks mtime and length of known dependencies on browser polls, retries unsuccessful builds, and preserves the last good HTML. The preview's script only controls reload/status; author documents contain no script, run in a sandboxed iframe, and use a restrictive CSP. The server rejects nonlocal Host headers and serves only three fixed routes. This is not a public hosting server. Do not proxy it to an external network. It does not provide scroll preservation, file editing, drag/drop, or Flutter integration. The browser is responsible for rendering reflowable HTML.
+The local server starts with `sifr preview example/interactive.sifr --port 8787`. Open the displayed loopback URL and edit the source or included data/theme/images. It checks mtime and length of known dependencies on browser polls, retries unsuccessful builds, and preserves the last good HTML. The preview's script only controls reload/status; author documents contain no script, run in a sandboxed iframe, and use a restrictive CSP. The server rejects nonlocal Host headers and serves only three fixed routes. This is not a public hosting server. Do not proxy it to an external network. It does not provide scroll preservation, file editing, drag/drop, or Tauri integration. The browser is responsible for rendering reflowable HTML.
 
 Run `python3 scripts/verify_preview.py target/debug/sifr` after a debug build for the end-to-end preview test.
 

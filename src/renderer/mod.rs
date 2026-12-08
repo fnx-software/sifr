@@ -1,4 +1,5 @@
 mod output;
+mod shadows;
 pub(crate) use output::check_target;
 mod pdf;
 mod html;

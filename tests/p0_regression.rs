@@ -1460,3 +1460,50 @@ fn docx_uses_logical_start_and_independent_table_direction() {
     assert_eq!(xml.matches("<w:bidiVisual/>").count(), 1);
     assert_eq!(xml.matches("<w:bidiVisual w:val=\"0\"/>").count(), 1);
 }
+
+
+#[test]
+fn theme_shadows_preserve_layout_and_semantic_content() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{DrawCmd, layout_pages};
+    use std::io::Read;
+    let f = Fixture::new();
+    f.write("effects.toml", include_str!("../example/effects.toml"));
+    let source = f.write("effects.sifr", include_str!("../example/effects.sifr"));
+    let mut doc = load_document(&source, &PluginRegistry::new()).unwrap();
+    let mut fonts = FontSystem::new();
+    let decorated = layout_pages(&doc, &mut fonts).unwrap();
+    assert_eq!(decorated.iter().flatten().filter(|c| matches!(c, DrawCmd::BoxShadow { .. })).count(), 3);
+    let without_shadows: Vec<Vec<DrawCmd>> = decorated.into_iter().map(|page|
+        page.into_iter().filter(|c| !matches!(c, DrawCmd::BoxShadow { .. })).collect()).collect();
+    doc.theme.effects = Default::default();
+    assert_eq!(without_shadows, layout_pages(&doc, &mut fonts).unwrap());
+    for format in ["pdf", "png", "html", "epub", "docx"] {
+        let out = f.0.join(format!("effects.{format}"));
+        let result = compile(&source, format, &out);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "png" {
+            let pixels = tiny_skia::Pixmap::load_png(&out).unwrap();
+            assert!(pixels.data().chunks_exact(4).any(|p| p[2] > p[0].saturating_add(20)));
+        } else if format == "html" {
+            let text = fs::read_to_string(out).unwrap();
+            assert!(text.contains("text-shadow: 1.5pt 2pt 2pt"));
+            assert!(text.contains("box-shadow: 5pt 6pt 5pt"));
+        } else if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(out).unwrap()).unwrap();
+            let mut css = String::new();
+            zip.by_name("OEBPS/style.css").unwrap().read_to_string(&mut css).unwrap();
+            assert!(!css.contains("text-shadow:") && !css.contains("box-shadow:"));
+        }
+    }
+}
+
+#[test]
+fn invalid_shadow_settings_fail_before_export() {
+    let f = Fixture::new();
+    let source = f.write("book.sifr", "@theme(theme.toml)\n# Test\n");
+    for setting in ["blur = -1.0", "blur = 13.0", "opacity = 1.1", "offset_x = inf", "offset_y = -73.0", "blurr = 2.0"] {
+        f.write("theme.toml", &format!("[effects.text_shadow]\n{setting}\n"));
+        assert!(load_document(&source, &PluginRegistry::new()).is_err(), "{setting}");
+    }
+}
