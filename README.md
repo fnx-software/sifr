@@ -422,3 +422,7 @@ Use a stable ID at the end of a heading (ASCII letter, then letters, digits or h
 Run `sifr compile example/references.sifr -f pdf` or use PNG. A reference prints the actual page number of the heading's first laid-out line, using the configured start number when numbering is enabled (otherwise physical pages starting at 1). Forward and backward references work across included files. Invalid, missing or duplicate anchors fail compilation. Pagination is recomputed until the reference page map stabilizes, with an eight-pass limit.
 
 HTML and reflowable EPUB export heading IDs when no page references are present. They reject documents containing page-number references rather than inventing fixed pages. PDF references are numeric text, not clickable links. Reference-bearing documents currently use full layout in watch mode, because edits later in the book can change an earlier reference. The incremental checkpoint optimization still applies to documents without page references.
+
+### Paged Markdown blocks
+
+`example/markdown.sifr` demonstrates inline monospace, code blocks, blockquotes, rules and tables across PDF, PNG, HTML and EPUB. Paged tables have equal-width columns, wrapped cells, atomic rows and repeated headers; explicit RTL reverses column order. Oversize rows and unbreakable cells fail explicitly. Code blocks preserve indentation and blank lines, expand tabs to four spaces and reject overlong lines. Syntax highlighting is not implemented yet.

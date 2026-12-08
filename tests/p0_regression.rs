@@ -471,3 +471,59 @@ fn anchors_without_page_references_are_semantic_ids() {
     zip.by_name("OEBPS/chapter_1.xhtml").unwrap().read_to_string(&mut chapter).unwrap();
     assert!(chapter.contains("id=\"chapter-one\""));
 }
+#[test]
+fn advanced_markdown_example_exports_all_formats() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    f.write("theme.toml", include_str!("../example/theme.toml"));
+    let path = f.write("markdown.sifr", include_str!("../example/markdown.sifr"));
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let lines: Vec<String> = pages.iter().flatten().filter_map(|cmd| match cmd {
+        DrawCmd::RichLine { spans, .. } => Some(plain_text(spans)),
+        _ => None,
+    }).collect();
+    assert!(lines.iter().any(|line| line == "    println!(\"Hello Sifr\");"));
+    assert!(lines.iter().any(|line| line == "Dragon"));
+    assert!(lines.iter().any(|line| line.contains("فقرة مقتبسة")));
+    for format in ["pdf", "png", "html", "epub"] {
+        let target = f.0.join(format!("markdown.{format}"));
+        let output = compile(&path, format, &target);
+        assert!(output.status.success(), "{format}: {}", String::from_utf8_lossy(&output.stderr));
+    }
+}
+
+#[test]
+fn paged_tables_repeat_header_after_automatic_breaks() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let mut text = String::from("@page[size = a5]\n| Column A | Column B |\n| --- | --- |\n");
+    for i in 0..100 {
+        text.push_str(&format!("| Entry {i} | Value {i} |\n"));
+    }
+    let path = f.write("table.sifr", &text);
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert!(pages.len() > 3);
+    let mut entries = 0;
+    for page in &pages {
+        let lines: Vec<_> = page.iter().filter_map(|cmd| match cmd {
+            DrawCmd::RichLine { spans, .. } => Some(plain_text(spans)),
+            _ => None,
+        }).collect();
+        assert_eq!(lines.iter().filter(|line| *line == "Column A").count(), 1);
+        entries += lines.iter().filter(|line| line.starts_with("Entry ")).count();
+    }
+    assert_eq!(entries, 100);
+}
+
+#[test]
+fn invalid_advanced_markdown_fails_before_export() {
+    let f = Fixture::new();
+    for source in ["| A | B |\n| --- | --- |\n| A |\n", "\x60\x60\x60rust\nlet a = 1;\n"] {
+        let path = f.write("invalid.sifr", source);
+        assert!(load_document(&path, &PluginRegistry::new()).is_err());
+    }
+}

@@ -112,7 +112,11 @@ pub(crate) fn prepare_line(
     b.set_wrap(Wrap::None);
     b.set_metrics_and_size(Metrics::new(font_size, line_height), None, None);
     b.set_rich_text(
-        directed.iter().map(|span| (span.text.as_str(), span_attrs(&base, span.bold, span.italic))),
+        directed.iter().map(|span| {
+            let attrs = span_attrs(&base, span.bold, span.italic);
+            let attrs = if span.code { attrs.family(Family::Monospace) } else { attrs };
+            (span.text.as_str(), attrs)
+        }),
         &base,
         Shaping::Advanced,
         Some(Align::Left),

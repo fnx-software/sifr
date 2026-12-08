@@ -1,0 +1,25 @@
+@theme(theme.toml)
+
+# Markdown — العربية والإنجليزية
+
+نص يحتوي على **خط عريض** و _نص مائل_ و `cargo test`.
+
+---
+
+> هذه فقرة مقتبسة باللغة العربية.
+> A quoted English sentence.
+
+## جدول البيانات
+
+| الاسم | القيمة |
+| --- | --- |
+| Dragon | 256 |
+| المكتبة | كتاب |
+
+## Code example
+
+```rust
+fn main() {
+    println!("Hello Sifr");
+}
+```

@@ -189,6 +189,9 @@ pub fn parse_sifr_recursive(
                 code_lines.push(lines[i]);
                 i += 1;
             }
+            if i >= lines.len() {
+                return Err(format!("Unclosed code fence in {}", file_path.display()));
+            }
             blocks.push(Block::CodeBlock { lang, code: code_lines.join("\n") });
         } else if (line == "---" || line == "***" || line == "___" || (line.len() >= 3 && line.chars().all(|c| c == '-' || c == ' ')) || (line.len() >= 3 && line.chars().all(|c| c == '*' || c == ' '))) && line.chars().filter(|&c| c == '-' || c == '*').count() >= 3 {
             flush_para(&mut para_buf, blocks);
@@ -217,7 +220,12 @@ pub fn parse_sifr_recursive(
                 }
                 i += 1;
             }
-            if let Some(h) = headers { blocks.push(Block::Table { headers: h, rows }); }
+            if let Some(h) = headers {
+                if h.is_empty() || rows.iter().any(|row| row.len() != h.len()) {
+                    return Err(format!("Inconsistent table column count in {}", file_path.display()));
+                }
+                blocks.push(Block::Table { headers: h, rows });
+            }
             continue;
         } else {
             if !para_buf.is_empty() { para_buf.push(' '); }

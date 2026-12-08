@@ -7,11 +7,11 @@ use super::line_break::{fit_prefix, INITIAL_HINT};
 use super::text::{spans_to_tokens, tokens_to_line_spans, RichToken, WidthMeasurer};
 
 #[derive(Clone, Copy)]
-struct LineStyle {
-    size: f32,
-    height: f32,
-    color: [u8; 3],
-    rtl: bool,
+pub(super) struct LineStyle {
+    pub(super) size: f32,
+    pub(super) height: f32,
+    pub(super) color: [u8; 3],
+    pub(super) rtl: bool,
 }
 
 // A checkpoint is valid only between complete blocks and with no active
@@ -22,19 +22,19 @@ pub(super) struct FlowCheckpoint {
     pub(super) blocks: usize,
     pub(super) finished_pages: usize,
     command_count: usize,
-    y: f32,
+    pub(super) y: f32,
 }
 
 pub(super) struct PageFlow<'a, 'f> {
-    theme: &'a Theme,
-    fonts: &'f mut FontSystem,
-    measure: WidthMeasurer<'a>,
-    width: f32,
-    height: f32,
-    pages: Vec<Vec<DrawCmd>>,
-    commands: Vec<DrawCmd>,
+    pub(super) theme: &'a Theme,
+    pub(super) fonts: &'f mut FontSystem,
+    pub(super) measure: WidthMeasurer<'a>,
+    pub(super) width: f32,
+    pub(super) height: f32,
+    pub(super) pages: Vec<Vec<DrawCmd>>,
+    pub(super) commands: Vec<DrawCmd>,
     y: f32,
-    obstacles: Vec<CircleObstacle>,
+    pub(super) obstacles: Vec<CircleObstacle>,
     anchor_pages: HashMap<String, u64>,
 }
 
@@ -57,7 +57,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         });
     }
 
-    fn bottom(&self) -> f32 {
+    pub(super) fn bottom(&self) -> f32 {
         self.height - self.theme.margin
     }
 
@@ -85,14 +85,14 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         self.pages.push(std::mem::take(&mut self.commands));
     }
 
-    fn next_page(&mut self) {
+    pub(super) fn next_page(&mut self) {
         self.finish_page();
         self.y = self.theme.margin;
         self.obstacles.clear();
         self.background();
     }
 
-    fn ensure_room(&mut self, height: f32) -> Result<(), String> {
+    pub(super) fn ensure_room(&mut self, height: f32) -> Result<(), String> {
         if height > self.height - 2.0 * self.theme.margin {
             return Err("Content is taller than the available page area".to_string());
         }
@@ -102,7 +102,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         Ok(())
     }
 
-    fn line_style(&self, spans: &[RichSpan]) -> LineStyle {
+    pub(super) fn line_style(&self, spans: &[RichSpan]) -> LineStyle {
         LineStyle {
             size: self.theme.font_size, height: self.theme.line_height,
             color: self.theme.text_color,
@@ -110,7 +110,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         }
     }
 
-    fn span(&self, style: LineStyle, left_pad: f32, right_pad: f32) -> (f32, f32) {
+    pub(super) fn span(&self, style: LineStyle, left_pad: f32, right_pad: f32) -> (f32, f32) {
         let margin = self.theme.margin;
         let (mut start, mut end) = (margin + left_pad, self.width - margin - right_pad);
         for obstacle in &self.obstacles {
@@ -123,7 +123,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
 
     // Search near the last successful line length and bracket the boundary
     // with exact contextual measurements. Never emit an estimated-width line.
-    fn fit(&mut self, tokens: &[RichToken], start: usize, width: f32, style: LineStyle, hint: usize)
+    pub(super) fn fit(&mut self, tokens: &[RichToken], start: usize, width: f32, style: LineStyle, hint: usize)
         -> Option<(usize, Vec<RichSpan>)>
     {
         let count = fit_prefix(tokens.len() - start, hint, |count| {
@@ -134,14 +134,14 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         Some((end, tokens_to_line_spans(&tokens[start..end])))
     }
 
-    fn emit(&mut self, spans: Vec<RichSpan>, start: f32, end: f32, style: LineStyle) {
+    pub(super) fn emit(&mut self, spans: Vec<RichSpan>, start: f32, end: f32, style: LineStyle) {
         self.commands.push(DrawCmd::RichLine {
             spans, x_start: start, x_end: end, y: self.y, font_size: style.size,
             line_height: style.height, color: style.color, rtl: style.rtl,
         });
     }
 
-    fn wrap(
+    pub(super) fn wrap(
         &mut self, spans: &[RichSpan], style: LineStyle,
         left_pad: f32, right_pad: f32, after_gap: f32, marker: Option<&str>,
     ) -> Result<Option<usize>, String> {
@@ -297,8 +297,10 @@ impl<'a, 'f> PageFlow<'a, 'f> {
                 self.statblock(monster)?;
             }
             Block::Image { .. } => return Err("Images are not supported in paged output yet".to_string()),
-            Block::CodeBlock { .. } | Block::Table { .. } | Block::Blockquote(_) | Block::HorizontalRule =>
-                return Err("Advanced Markdown blocks are not supported in paged output yet".to_string()),
+            Block::CodeBlock { code, .. } => self.code_block(code)?,
+            Block::Table { headers, rows } => self.table(headers, rows)?,
+            Block::Blockquote(inner) => self.quote(inner)?,
+            Block::HorizontalRule => self.rule()? ,
             Block::PluginBlock { .. } => return Err("Custom plugins are not supported in paged output yet".to_string()),
         }
         Ok(())
