@@ -1,0 +1,14 @@
+@data(publication.toml)
+@page[size=custom,page_width=432,page_height=648,bleed=9,margin=36,dir=ltr,paragraph_dir=auto,page_numbers=true,page_header={title}]
+
+# Premier chapitre
+
+Ce document utilise un format de livre de six par neuf pouces et des métadonnées en français.
+
+Voir [Sifr](https://example.com).
+
+@pagebreak
+
+# Chapitre deux
+
+Une deuxième page pour vérifier les dimensions et la pagination.

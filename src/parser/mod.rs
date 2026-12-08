@@ -2,6 +2,8 @@ mod markdown;
 pub(crate) mod highlight;
 mod commands;
 mod components;
+mod publication;
+pub use publication::Publication;
 mod layout_directives;
 pub use layout_directives::{FloatShape, FloatSide, FloatSpec, GridSpec, PlaceSpec, SideNoteSpec};
 mod references;
@@ -65,6 +67,8 @@ struct MonsterBook {
     monsters: HashMap<String, Monster>,
     #[serde(default)]
     components: HashMap<String, components::ComponentDefinition>,
+    #[serde(default)]
+    publication: Option<Publication>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +112,7 @@ impl Block {
 
 pub struct LoadedDoc {
     pub title: String,
+    pub publication: Publication,
     pub theme: Theme,
     pub monsters: HashMap<String, Monster>,
     pub blocks: Vec<Block>,
@@ -163,6 +168,7 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
     theme.validate()?;
     let mut monsters = HashMap::new();
     let mut components = HashMap::new();
+    let mut publication = None;
     let mut loaded_data = HashSet::new();
     for path in data_paths {
         let canonical = std::fs::canonicalize(&path)
@@ -172,6 +178,12 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
             .map_err(|e| format!("Cannot read data file {}: {e}", canonical.display()))?;
         let book: MonsterBook = toml::from_str(&raw)
             .map_err(|e| format!("Invalid data file {}: {e}", canonical.display()))?;
+        if let Some(metadata) = book.publication {
+            metadata.validate()?;
+            if publication.replace(metadata).is_some() {
+                return Err("Duplicate publication metadata in data files".into());
+            }
+        }
         for (name, definition) in book.components {
             definition.validate(&name)?;
             if components.insert(name.clone(), definition).is_some() {
@@ -219,8 +231,10 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
         .unwrap_or("Sifr Document")
         .to_string();
     
+    let publication = publication.unwrap_or_default();
     Ok(LoadedDoc {
-        title: doc_title.unwrap_or(fallback_title),
+        title: publication.title.clone().or(doc_title).unwrap_or(fallback_title),
+        publication,
         theme,
         monsters,
         blocks,
@@ -232,6 +246,9 @@ fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) -> Result<(), St
     for (k, v) in pairs {
         match k.as_str() {
             "size" => theme.page_size = v.clone(),
+            "page_width" => theme.page_width = Some(v.parse().map_err(|_| format!("Invalid {k}: {v}"))?),
+            "page_height" => theme.page_height = Some(v.parse().map_err(|_| format!("Invalid {k}: {v}"))?),
+            "bleed" => theme.bleed = v.parse().map_err(|_| format!("Invalid {k}: {v}"))?,
             "font" | "font_family" => theme.font_family = Some(v.clone()),
             "dir" | "direction" => theme.dir = Some(v.clone()),
             "paragraph_dir" => theme.paragraph_dir = Some(v.clone()),

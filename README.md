@@ -486,3 +486,10 @@ Float sides follow the document's reading order. Circle floats use `shape=circle
 ### Reusable components
 
 `@data(components.toml)` loads reusable declarative grid definitions. `@component[monster]{name="Red Dragon",hp=256}` expands a component with checked parameters and defaults into rich-text cards. See `example/components.sifr` and [component docs](docs/components.md). This is a safe placeholder subset, not full Handlebars.
+
+
+### Publishing foundations (v0.6 development)
+
+Use `@page[size=custom,page_width=432,page_height=648,bleed=9]` for a 6×9 inch trim and 9pt bleed. Dimensions are points. PDF media and bleed boxes include the symmetric bleed; the trim box defines the finished book. Background color extends through bleed; body geometry is unchanged. PNG is still rendered at trim size. Only ordinary RGB PDF is emitted; PDF/X, ICC output intent and CMYK conversion are not implemented.
+
+Load `@data(publication.toml)` containing a `[publication]` table to set title, language, authors, publisher, identifier, description, and contents_title independently of the visual theme. PDF receives title, language, authors, description and creator; EPUB gets the publisher, identifier, title, authors, language, description and navigation title; HTML gets corresponding language and metadata. Unspecified language uses the previous ar/en fallback. See `example/publication.sifr` and `docs/publishing.md`.

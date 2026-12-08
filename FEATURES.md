@@ -194,3 +194,11 @@
 - [~] Independent paragraph direction and opt-in widow control; page-coordinate text overlays and stacked marginal notes. CI and visual verification pending.
 - [x] a4dc99c: 66 Rust tests pass in Linux CI, including independent paragraph direction, widow control, positioned boxes and marginal notes; new visual QA pending.
 - [~] Reusable TOML grid components with checked parameters/defaults and literal interpolation; CI pending.
+
+## v0.6 publishing foundations
+
+- [~] Custom trim geometry and symmetric bleed, PDF TrimBox/BleedBox, background extension and shifted PDF annotations (CI pending).
+- [~] Publication metadata for PDF/HTML/EPUB with explicit language and identifier (CI pending).
+- [~] Independent Poppler geometry/font preflight and EPUBCheck workflow (verification pending).
+- [ ] PDF/X, ICC output intent, CMYK conversion, printer marks and full-bleed artwork.
+- [ ] Full visual regression and release conformance gates.

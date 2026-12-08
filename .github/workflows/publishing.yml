@@ -1,0 +1,41 @@
+name: Publishing checks
+
+on:
+  push:
+    branches:
+      - feat/v0.6-publishing-engine
+  pull_request:
+    paths:
+      - '.github/workflows/publishing.yml'
+      - 'src/**'
+      - 'example/publication.*'
+      - 'scripts/preflight_pdf.py'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publication:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install independent publishing validators
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils epubcheck fonts-dejavu-core fonts-noto-core
+      - name: Build release
+        run: cargo build --locked --release
+      - name: Export publication fixtures
+        run: |
+          target/release/sifr compile example/publication.sifr -f pdf
+          target/release/sifr compile example/publication.sifr -f epub
+          target/release/sifr compile example/markdown.sifr -f epub
+      - name: Verify real PDF page boxes and embedded fonts
+        run: python3 scripts/preflight_pdf.py example/publication.pdf --trim-width 432 --trim-height 648 --bleed 9
+      - name: Verify EPUB structure and content
+        run: |
+          epubcheck example/publication.epub
+          epubcheck example/markdown.epub

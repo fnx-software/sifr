@@ -975,3 +975,60 @@ fn invalid_components_fail_with_explicit_errors() {
         assert!(load_document(&path, &PluginRegistry::new()).is_err(), "{invocation}");
     }
 }
+
+
+#[test]
+fn publication_metadata_and_custom_trim_dimensions_export() {
+    use std::io::Read;
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    f.write("publication.toml", include_str!("../example/publication.toml"));
+    let path = f.write("publication.sifr", include_str!("../example/publication.sifr"));
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.title, "Carnet de publication");
+    assert_eq!(doc.publication.language(false), "fr-FR");
+    assert_eq!(doc.theme.page_dimensions(), (432.0,648.0));
+    assert_eq!(doc.theme.bleed, 9.0);
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 2);
+    assert!(matches!(pages[0][0], DrawCmd::Rect { x: 0.0, y: 0.0, w: 432.0, h: 648.0, .. }));
+    for format in ["pdf","png","html","epub"] {
+        let output = f.0.join(format!("publication.{format}"));
+        let result = compile(&path, format, &output);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            let html = fs::read_to_string(output).unwrap();
+            assert!(html.contains("lang=\"fr-FR\""));
+            assert!(html.contains("name=\"author\" content=\"Sifr Examples\""));
+        } else if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(output).unwrap()).unwrap();
+            let mut opf = String::new();
+            zip.by_name("OEBPS/content.opf").unwrap().read_to_string(&mut opf).unwrap();
+            assert!(opf.contains("<dc:language>fr-FR</dc:language>"));
+            assert!(opf.contains("<dc:creator>Sifr Examples</dc:creator>"));
+            assert!(opf.contains("urn:sifr:example:publication-fr"));
+            let mut nav = String::new();
+            zip.by_name("OEBPS/nav.xhtml").unwrap().read_to_string(&mut nav).unwrap();
+            assert!(nav.contains("<h1>Sommaire</h1>"));
+        }
+    }
+}
+#[test]
+fn rejects_invalid_custom_page_and_publication_settings() {
+    let f = Fixture::new();
+    for settings in [
+        "size=custom,page_width=432",
+        "size=custom,page_width=NaN,page_height=648",
+        "size=custom,page_width=2000,page_height=648",
+        "size=a4,page_width=432",
+        "bleed=-1",
+        "bleed=73",
+    ] {
+        let p = f.write("invalid.sifr", &format!("@page[{settings}]\nText\n"));
+        assert!(load_document(&p, &PluginRegistry::new()).is_err(), "{settings}");
+    }
+    f.write("metadata.toml", "[publication]\nlanguage = \"en_US\"\n");
+    let p = f.write("invalid.sifr", "@data(metadata.toml)\nText\n");
+    assert!(load_document(&p, &PluginRegistry::new()).is_err());
+}

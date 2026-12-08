@@ -356,10 +356,20 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         }
     }
     let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.text_direction(), None);
-    let lang = if rtl { "ar" } else { "en" };
+    doc.publication.validate()?;
+    let lang = doc.publication.language(rtl);
+    let mut metadata = String::new();
+    for (name, value) in doc.publication.authors.iter().map(|v| ("author", v.as_str()))
+        .chain([("description", doc.publication.description.as_deref()),
+            ("publisher", doc.publication.publisher.as_deref()),
+            ("identifier", doc.publication.identifier.as_deref())].into_iter()
+            .filter_map(|(name, value)| value.map(|v| (name, v))))
+    {
+        metadata.push_str(&format!("<meta name=\"{name}\" content=\"{}\" />\n", esc_xml(value)));
+    }
     let dir = if rtl { "rtl" } else { "ltr" };
     let html = format!(
-        "<!DOCTYPE html>\n<html lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\" />\n<title>{}</title>\n<style>\n{css}</style>\n</head>\n<body>\n<main class=\"book-page\">\n{body}</main>\n</body>\n</html>\n",
+        "<!DOCTYPE html>\n<html lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\" />\n<title>{}</title>\n{metadata}<style>\n{css}</style>\n</head>\n<body>\n<main class=\"book-page\">\n{body}</main>\n</body>\n</html>\n",
         esc_xml(&doc.title)
     );
     fs::write(out_path, html).map_err(|e| format!("Failed to write HTML: {e}"))

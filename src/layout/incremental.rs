@@ -137,6 +137,7 @@ mod tests {
     fn document(blocks: Vec<Block>) -> LoadedDoc {
         LoadedDoc {
             title: "Incremental test".into(),
+            publication: Default::default(),
             theme: Theme::default(),
             monsters: HashMap::new(),
             blocks,

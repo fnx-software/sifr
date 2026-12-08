@@ -1,0 +1,8 @@
+[publication]
+title = "Carnet de publication"
+language = "fr-FR"
+authors = ["Sifr Examples"]
+publisher = "Sifr Examples"
+identifier = "urn:sifr:example:publication-fr"
+description = "Un exemple de publication avec métadonnées."
+contents_title = "Sommaire"

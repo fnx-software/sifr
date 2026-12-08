@@ -31,3 +31,8 @@ Page size: a4, a5, b5, letter. Distances are points, colors are RGB triplets. Di
 
 
 `paragraph_dir = "auto"` (or `ltr`, `rtl`) overrides paragraph shaping independently of document reading order. If absent, `dir` retains its prior behavior. `widow_control = true` enables two-line first/last-line protection for ordinary flow when no float obstructs the current line; it is off by default. These settings are also supported in `@page`.
+
+
+## Custom trim and bleed
+
+`page_size = "custom"` with both `page_width` and `page_height` in points (144–1440 each; additional pixel budget applies). For `@page`, use `size=custom`. `bleed` is optional symmetric PDF bleed (0–72pt); PDF layout coordinates are relative to trim and its background extends through bleed. PNG remains trim-size. This does not provide print color management or PDF/X.

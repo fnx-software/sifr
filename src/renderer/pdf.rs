@@ -100,19 +100,55 @@ fn export_pdf(
     let font_family = doc.theme.font_family.as_deref();
     let mut buf = Buffer::new(font_system, Metrics::new(12.0, 18.0));
     let mut document = Document::new();
+    doc.publication.validate()?;
+    let mut metadata = krilla::metadata::Metadata::new()
+        .title(doc.title.clone())
+        .language(doc.publication.language(crate::parser::document_is_rtl(doc)).to_owned())
+        .authors(doc.publication.authors.clone())
+        .creator("Sifr".to_owned());
+    if let Some(description) = &doc.publication.description { metadata = metadata.description(description.clone()); }
+    document.set_metadata(metadata);
+    let bleed = doc.theme.bleed;
+    let media_w = page_w + 2.0 * bleed;
+    let media_h = page_h + 2.0 * bleed;
     let mut glyph_batch = Vec::new();
     
     for page_cmds in pages {
-        let settings = PageSettings::from_wh(page_w, page_h).ok_or("Invalid page dimensions")?;
+        let mut settings = PageSettings::from_wh(media_w, media_h).ok_or("Invalid page dimensions")?;
+        if bleed > 0.0 || doc.theme.page_size.eq_ignore_ascii_case("custom") {
+            let trim = krilla::geom::Rect::from_xywh(bleed, bleed, page_w, page_h).ok_or("Invalid trim box")?;
+            let outer = krilla::geom::Rect::from_xywh(0.0, 0.0, media_w, media_h).ok_or("Invalid bleed box")?;
+            settings = settings.with_trim_box(Some(trim)).with_bleed_box(Some(outer));
+        }
         let mut pdf_page = document.start_page_with(settings);
         let mut annotations = Vec::new();
         let mut surface = pdf_page.surface();
+        if bleed > 0.0 {
+            // Extend only the page background through bleed. Layout remains
+            // relative to the finished trim, not the enlarged media box.
+            surface.push_transform(&krilla::geom::Transform::from_translate(bleed, bleed));
+            let mut background = PdfPathBuilder::new();
+            background.move_to(-bleed, -bleed);
+            background.line_to(page_w + bleed, -bleed);
+            background.line_to(page_w + bleed, page_h + bleed);
+            background.line_to(-bleed, page_h + bleed);
+            background.close();
+            let color = doc.theme.page_bg;
+            if let Some(path) = background.finish() {
+                surface.set_fill(Some(Fill {
+                    paint: rgb::Color::new(color[0], color[1], color[2]).into(),
+                    opacity: NormalizedF32::ONE,
+                    rule: Default::default(),
+                }));
+                surface.draw_path(&path);
+            }
+        }
         
         for cmd in page_cmds {
             match cmd {
                 DrawCmd::Link { x, y, w, h, url } => {
                     if super::super::layout::safe_external_link(url) {
-                        if let Some(rect) = krilla::geom::Rect::from_xywh(*x, *y, *w, *h) {
+                        if let Some(rect) = krilla::geom::Rect::from_xywh(*x + bleed, *y + bleed, *w, *h) {
                             annotations.push(LinkAnnotation::new(rect,
                                 Target::Action(LinkAction::new(url.clone()).into())));
                         }
@@ -252,6 +288,7 @@ fn export_pdf(
                 }
             }
         }
+        if bleed > 0.0 { surface.pop(); }
         surface.finish();
         for annotation in annotations { pdf_page.add_annotation(annotation.into()); }
         pdf_page.finish();

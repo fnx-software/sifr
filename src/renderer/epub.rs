@@ -17,7 +17,9 @@ impl EpubRenderer {
 fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     validate_semantic_blocks(&doc.blocks, true)?;
     let rtl = doc_is_rtl(doc);
-    let lang = if rtl { "ar" } else { "en" };
+    doc.publication.validate()?;
+    let lang = doc.publication.language(rtl);
+    let contents_title = esc_xml(doc.publication.contents_title.as_deref().unwrap_or("Contents"));
     let dir = if rtl { "rtl" } else { "ltr" };
     
     let mut chapters: Vec<(String, Vec<Block>)> = Vec::new();
@@ -122,7 +124,7 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         publication_id.add(title.as_bytes());
         publication_id.add(body.as_bytes());
         let xhtml = format!(
-            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\"/>\n<title>{}</title>\n<link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/>\n</head>\n<body>\n<section class=\"book-page\">\n{body}</section>\n</body>\n</html>\n",
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"{lang}\" lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\"/>\n<title>{}</title>\n<link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/>\n</head>\n<body>\n<section class=\"book-page\">\n{body}</section>\n</body>\n</html>\n",
             esc_xml(title)
         );
         zip.start_file(format!("OEBPS/{fname}"), deflated).map_err(|e| e.to_string())?;
@@ -133,12 +135,20 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     }
     
     let nav_xhtml = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" xml:lang=\"{lang}\" dir=\"{dir}\">\n<head><meta charset=\"utf-8\"/><title>Contents</title></head>\n<body>\n<nav epub:type=\"toc\">\n  <h1>Contents</h1>\n  <ol>\n{nav_links}  </ol>\n</nav>\n</body>\n</html>\n"
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" xml:lang=\"{lang}\" lang=\"{lang}\" dir=\"{dir}\">\n<head><meta charset=\"utf-8\"/><title>{contents_title}</title></head>\n<body>\n<nav epub:type=\"toc\">\n  <h1>{contents_title}</h1>\n  <ol>\n{nav_links}  </ol>\n</nav>\n</body>\n</html>\n"
     );
     zip.start_file("OEBPS/nav.xhtml", deflated).map_err(|e| e.to_string())?;
     zip.write_all(nav_xhtml.as_bytes()).map_err(|e| e.to_string())?;
     
-    let identifier = publication_id.finish();
+    let identifier = esc_xml(&doc.publication.identifier.clone().unwrap_or_else(|| publication_id.finish()));
+    let mut publication_fields = String::new();
+    for (element, value) in doc.publication.authors.iter().map(|v| ("creator", v.as_str()))
+        .chain([("publisher", doc.publication.publisher.as_deref()),
+            ("description", doc.publication.description.as_deref())].into_iter()
+            .filter_map(|(name, value)| value.map(|v| (name, v))))
+    {
+        publication_fields.push_str(&format!("    <dc:{element}>{}</dc:{element}>\n", esc_xml(value)));
+    }
     let modified = publication_modified()?;
     let opf = format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
@@ -147,7 +157,7 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     <dc:identifier id="bookid">{identifier}</dc:identifier>
     <dc:title>{}</dc:title>
     <dc:language>{lang}</dc:language>
-    <meta property="dcterms:modified">{modified}</meta>
+{publication_fields}    <meta property="dcterms:modified">{modified}</meta>
   </metadata>
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
