@@ -518,3 +518,18 @@ sifr preview example/interactive.sifr --port 8787
 ```
 
 Open the announced `http://127.0.0.1:8787/` address. It polls dependencies, replaces the HTML preview only after successful changes, and shows errors while keeping the last good document. This is a local development server: loopback binding, strict Host checking, fixed routes, iframe sandbox and content security policy. It does not expose source files, upload endpoints or arbitrary scripting. Stop it with Ctrl+C. It previews reflowable HTML, not the paged PDF/PNG geometry; use `watch -f pdf` for print output.
+
+
+### Output safety
+
+All renderers stage output in exclusively created files beside the destination, then rename after successful rendering. Source dependencies, symbolic links, and Unix hard-link aliases are rejected, including derived multipage PNG names. All PNG pages are rendered before publishing any; final renames are per-file, not a group transaction. Obsolete page files from previous exports are not deleted automatically. Compile only trusted local source documents: includes and asset paths intentionally access the local filesystem.
+
+
+### Book apparatus
+
+Use `Text[^source]` and a one-line definition `[^source]: **Source information**`. Notes are numbered by first reference, not definition order, and all references link to the same note. By default, the endnotes section is appended; `@notes[title=Notes and sources]` places it explicitly. These are **endnotes**, not page-bottom footnotes. Subject indexes use `@index[title=Index]`, one or more `@index-entry[term=Dragon,anchor=chapter]` lines, and `@endindex`. Targets are explicit heading IDs, sorted by case-insensitive Unicode code point order (not locale-specific collation). PDF/PNG resolve actual page numbers; HTML/EPUB link to heading IDs across chapters. See `example/book-apparatus.sifr`.
+
+
+### Paged live preview
+
+`target/release/sifr preview example/book-apparatus.sifr --format pdf --port 8787` serves the actual PDF bytes rendered by the same engine as compile, including margins, columns, links and print geometry. It retains fonts and incremental layout checkpoints across edits (reference-bearing documents may require a full layout). No temporary export is written. Use a browser with a native PDF viewer or the Open document link. Browser page/zoom state may reset on reload. This server is still local only and intended for trusted source documents.

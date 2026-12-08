@@ -7,7 +7,10 @@ use std::time::{Duration, SystemTime};
 
 use crate::parser::load_document;
 use crate::plugin::PluginRegistry;
-use crate::renderer::render_html_document;
+use crate::renderer::{render_html_document, render_pdf_document};
+use crate::layout::LayoutCache;
+use cosmic_text::FontSystem;
+use super::PreviewFormat;
 
 const MAX_HEADER: usize = 8192;
 const MAX_DOCUMENT: usize = 64 * 1024 * 1024;
@@ -22,7 +25,7 @@ header{display:flex;align-items:center;gap:1rem;justify-content:space-between;pa
 #status{white-space:pre-wrap;overflow-wrap:anywhere;text-align:end;color:#555b66;max-width:75%}
 #status[data-error]{color:#a61b1b}iframe{display:block;flex:1;min-height:80dvh;width:100%;border:0;background:white}
 </style></head><body>
-<header><strong>Sifr · Live preview</strong><span id="status" role="status" aria-live="polite">Loading…</span></header>
+<header><strong>Sifr · Live preview</strong><a href="/document" target="_blank" rel="noopener noreferrer">Open document</a><span id="status" role="status" aria-live="polite">Loading…</span></header>
 <iframe id="document" title="Document preview" sandbox src="/document"></iframe>
 <script>
 let revision=null;
@@ -53,16 +56,24 @@ type Stamp = Option<(SystemTime, u64)>;
 struct State {
     input: PathBuf,
     dependencies: Vec<(PathBuf, Stamp)>,
-    html: Option<String>,
+    content: Option<Vec<u8>>,
+    format: PreviewFormat,
+    fonts: Option<FontSystem>,
+    layout: LayoutCache,
     revision: u64,
     error: Option<String>,
 }
 
 impl State {
-    fn new(input: &Path) -> Self {
+    fn new(input: &Path, format: PreviewFormat) -> Self {
+        let fonts = (format == PreviewFormat::Pdf).then(|| {
+            let mut fonts = FontSystem::new();
+            if Path::new("fonts").exists() { fonts.db_mut().load_fonts_dir("fonts"); }
+            fonts
+        });
         let mut state = Self {
-            input: input.to_owned(), dependencies: Vec::new(), html: None,
-            revision: 0, error: None,
+            input: input.to_owned(), dependencies: Vec::new(), content: None,
+            revision: 0, error: None, format, fonts, layout: LayoutCache::default(),
         };
         state.refresh();
         state
@@ -71,20 +82,27 @@ impl State {
     fn refresh(&mut self) {
         // Retry unsuccessful builds even if a previously missing include is
         // not yet in the successful dependency set.
-        if self.html.is_some() && self.error.is_none()
+        if self.content.is_some() && self.error.is_none()
             && self.dependencies.iter().all(|(path, stamp)| super::file_stamp(path) == *stamp) {
             return;
         }
         let build = (|| {
             let doc = load_document(&self.input, &PluginRegistry::new())?;
-            let html = render_html_document(&doc)?;
-            if html.len() > MAX_DOCUMENT {
+            let content = match self.format {
+                PreviewFormat::Html => render_html_document(&doc)?.into_bytes(),
+                PreviewFormat::Pdf => {
+                    let fonts = self.fonts.as_mut().ok_or("Missing preview fonts")?;
+                    let (pages, _) = self.layout.update(&doc, fonts)?;
+                    render_pdf_document(&doc, pages, fonts)?
+                }
+            };
+            if content.len() > MAX_DOCUMENT {
                 return Err("Preview exceeds the 64 MiB document limit".to_owned());
             }
-            Ok::<_, String>((doc.watched_files, html))
+            Ok::<_, String>((doc.watched_files, content))
         })();
         match build {
-            Ok((mut files, html)) => {
+            Ok((mut files, content)) => {
                 files.push(self.input.clone());
                 files.sort();
                 files.dedup();
@@ -92,8 +110,8 @@ impl State {
                     let stamp = super::file_stamp(&path);
                     (path, stamp)
                 }).collect();
-                if self.html.as_deref() != Some(html.as_str()) {
-                    self.html = Some(html);
+                if self.content.as_deref() != Some(content.as_slice()) {
+                    self.content = Some(content);
                     self.revision = self.revision.wrapping_add(1);
                 }
                 self.error = None;
@@ -164,8 +182,12 @@ fn read_header(stream: &mut TcpStream) -> std::io::Result<Option<String>> {
 }
 
 fn send(stream: &mut TcpStream, status: &str, content_type: &str, body: &str, csp: &str) -> std::io::Result<()> {
-    write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {content_type}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: {csp}\r\n\r\n", body.len())?;
-    stream.write_all(body.as_bytes())
+    send_bytes(stream, status, &format!("{content_type}; charset=utf-8"), body.as_bytes(), csp)
+}
+
+fn send_bytes(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8], csp: &str) -> std::io::Result<()> {
+    write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: {csp}\r\n\r\n", body.len())?;
+    stream.write_all(body)
 }
 
 fn handle(stream: &mut TcpStream, state: &mut State, host: &str) -> std::io::Result<()> {
@@ -174,10 +196,22 @@ fn handle(stream: &mut TcpStream, state: &mut State, host: &str) -> std::io::Res
     let request = read_header(stream)?;
     let request = request.as_deref().ok_or(RequestError::BadRequest).and_then(|request| route(request, host));
     match request {
-        Ok(Route::Shell) => send(stream, "200 OK", "text/html", SHELL, SHELL_CSP),
+        Ok(Route::Shell) => {
+            // Native PDF viewers are disabled inside sandboxed iframes in
+            // some browsers. Only the generated PDF uses an unsandboxed frame;
+            // authored HTML retains sandboxing and the restrictive CSP.
+            if state.format == PreviewFormat::Pdf {
+                let shell = SHELL.replace(" sandbox src=", " src=");
+                send(stream, "200 OK", "text/html", &shell, SHELL_CSP)
+            } else { send(stream, "200 OK", "text/html", SHELL, SHELL_CSP) }
+        }
         Ok(Route::Document) => {
-            let html = state.html.as_deref().unwrap_or("<!DOCTYPE html><html><body><p>No successful build yet. Correct the source and save it.</p></body></html>");
-            send(stream, "200 OK", "text/html", html, DOCUMENT_CSP)
+            if let Some(bytes) = state.content.as_deref() {
+                let mime = match state.format { PreviewFormat::Html => "text/html; charset=utf-8", PreviewFormat::Pdf => "application/pdf" };
+                send_bytes(stream, "200 OK", mime, bytes, DOCUMENT_CSP)
+            } else {
+                send(stream, "200 OK", "text/html", "<!DOCTYPE html><html><body><p>No successful build yet. Correct the source and save it.</p></body></html>", DOCUMENT_CSP)
+            }
         }
         Ok(Route::State) => {
             state.refresh();
@@ -190,11 +224,11 @@ fn handle(stream: &mut TcpStream, state: &mut State, host: &str) -> std::io::Res
     }
 }
 
-pub(super) fn serve(input: &Path, port: u16) -> Result<(), String> {
+pub(super) fn serve(input: &Path, port: u16, format: PreviewFormat) -> Result<(), String> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .map_err(|e| format!("Cannot bind local preview: {e}"))?;
     let host = listener.local_addr().map_err(|e| e.to_string())?.to_string();
-    let mut state = State::new(input);
+    let mut state = State::new(input, format);
     println!("Sifr preview: http://{host}/");
     std::io::stdout().flush().map_err(|e| e.to_string())?;
     for connection in listener.incoming() {

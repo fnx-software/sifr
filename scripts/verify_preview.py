@@ -15,7 +15,7 @@ def request(url):
         return response.read().decode("utf-8")
 
 
-def run(binary):
+def run(binary, mode):
     with tempfile.TemporaryDirectory(prefix="sifr-preview-") as directory:
         root = pathlib.Path(directory)
         entry = root / "preview.sifr"
@@ -23,7 +23,7 @@ def run(binary):
         entry.write_text("# Preview\n\n@include(chapter.sifr)\n", encoding="utf-8")
         include.write_text("Initial content\n", encoding="utf-8")
         process = subprocess.Popen(
-            [str(binary.resolve()), "preview", str(entry), "--port", "0"],
+            [str(binary.resolve()), "preview", str(entry), "--port", "0", "--format", mode],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         try:
@@ -37,20 +37,31 @@ def run(binary):
             assert "Live preview" in request(base + "/")
             initial = request(base + "/state")
             assert initial.endswith("\n")
-            assert "Initial content" in request(base + "/document")
+            def document(expected):
+                with urllib.request.urlopen(base + "/document", timeout=15) as response:
+                    data = response.read()
+                    if mode == "pdf":
+                        assert response.headers.get_content_type() == "application/pdf"
+                        assert data.startswith(b"%PDF-") and b"%%EOF" in data[-64:]
+                    else:
+                        assert response.headers.get_content_type() == "text/html"
+                        assert expected.encode() in data
+                    return data
+            before = document("Initial content")
             include.write_text("Revised content with more words\n", encoding="utf-8")
             revised = request(base + "/state")
             assert revised != initial and revised.endswith("\n")
-            assert "Revised content" in request(base + "/document")
+            after = document("Revised content")
+            assert after != before
             include.write_text("@include(missing.sifr)\n", encoding="utf-8")
             failed = request(base + "/state")
             assert failed.split("\n", 1)[0] == revised.split("\n", 1)[0]
             assert "missing.sifr" in failed
-            assert "Revised content" in request(base + "/document")
+            assert document("Revised content") == after
             (root / "missing.sifr").write_text("Recovered after creating include\n", encoding="utf-8")
             recovered = request(base + "/state")
             assert recovered.endswith("\n") and recovered != revised
-            assert "Recovered after creating include" in request(base + "/document")
+            assert document("Recovered after creating include") != after
             try:
                 request(base + "/chapter.sifr")
             except urllib.error.HTTPError as error:
@@ -64,7 +75,7 @@ def run(binary):
             assert response.status == 403
             response.read()
             connection.close()
-            print("Live preview passed: dependency edits, invalid edit recovery, no raw file serving, host validation")
+            print(f"{mode.upper()} live preview passed: dependency edits, invalid edit recovery, no raw file serving, host validation")
         finally:
             process.terminate()
             try:
@@ -77,4 +88,6 @@ def run(binary):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=pathlib.Path)
-    run(parser.parse_args().binary)
+    binary = parser.parse_args().binary
+    for mode in ('html', 'pdf'):
+        run(binary, mode)

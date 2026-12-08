@@ -1,4 +1,3 @@
-use std::fs;
 use std::collections::HashMap;
 use std::path::Path;
 use crate::parser::{Block, LoadedDoc, Monster, RichSpan, first_strong_direction};
@@ -19,7 +18,7 @@ pub(crate) fn esc_xml(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn spans_to_html(spans: &[RichSpan]) -> String {
+fn spans_to_html(spans: &[RichSpan], anchor_paths: Option<&HashMap<String, String>>) -> String {
     let mut out = String::new();
     for sp in spans {
         let escaped = esc_xml(&sp.text);
@@ -37,7 +36,8 @@ fn spans_to_html(spans: &[RichSpan]) -> String {
             s = format!("<del>{}</del>", s);
         }
         if let Some(url) = sp.link.as_deref().filter(|url| safe_link(url)) {
-            s = format!("<a href=\"{}\">{}</a>", esc_xml(url), s);
+            let mapped = url.strip_prefix('#').and_then(|id| anchor_paths.and_then(|paths| paths.get(id))).map(String::as_str).unwrap_or(url);
+            s = format!("<a href=\"{}\">{}</a>", esc_xml(mapped), s);
         }
         out.push_str(&s);
     }
@@ -211,13 +211,15 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                     active_list = Some(*ordered);
                 }
                 let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
-                body.push_str(&format!("  <li{dir_attr}>{}</li>\n", spans_to_html(spans)));
+                body.push_str(&format!("  <li{dir_attr}>{}</li>\n", spans_to_html(spans, anchor_paths)));
             }
             _ => {
                 close_list(&mut active_list, &mut body);
                 match b {
-                    Block::Toc { title, entries, .. } => {
-                        body.push_str(&format!("<nav class=\"sifr-toc\" aria-label=\"{}\"><h2>{}</h2><ol>\n", esc_xml(title), esc_xml(title)));
+                    Block::NoteDefinition { .. } | Block::NotesPlaceholder { .. } => unreachable!("semantic validation rejects unexpanded notes"),
+                    Block::Toc { title, entries, .. } | Block::Index { title, entries } => {
+                        let class = if matches!(b, Block::Index { .. }) { "sifr-index" } else { "sifr-toc" };
+                        body.push_str(&format!("<nav class=\"{class}\" aria-label=\"{}\"><h2>{}</h2><ol>\n", esc_xml(title), esc_xml(title)));
                         for entry in entries {
                             let href = anchor_paths.and_then(|paths| paths.get(&entry.anchor).cloned())
                                 .unwrap_or_else(|| format!("#{}", entry.anchor));
@@ -232,11 +234,11 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         let tag = format!("h{}", (*level).clamp(1, 5));
                         let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
                         let id_attr = anchor.as_ref().map(|id| format!(" id=\"{}\"", esc_xml(id))).unwrap_or_default();
-                        body.push_str(&format!("<{tag}{dir_attr}{id_attr}>{}</{tag}>\n", spans_to_html(spans)));
+                        body.push_str(&format!("<{tag}{dir_attr}{id_attr}>{}</{tag}>\n", spans_to_html(spans, anchor_paths)));
                     }
                     Block::Paragraph(spans) => {
                         let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
-                        body.push_str(&format!("<p{dir_attr}>{}</p>\n", spans_to_html(spans)));
+                        body.push_str(&format!("<p{dir_attr}>{}</p>\n", spans_to_html(spans, anchor_paths)));
                     }
                     Block::Component { .. } => unreachable!("semantic validation rejects unexpanded components"),
                     Block::Float(spec) => {
@@ -255,14 +257,14 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         }
                     }
                     Block::Place(spec) => {
-                        body.push_str(&format!("<aside class=\"sifr-positioned\">{}</aside>\n", spans_to_html(&spec.spans)));
+                        body.push_str(&format!("<aside class=\"sifr-positioned\">{}</aside>\n", spans_to_html(&spec.spans, anchor_paths)));
                     }
                     Block::SideNote(spec) => {
-                        body.push_str(&format!("<aside class=\"sifr-sidenote\">{}</aside>\n", spans_to_html(&spec.spans)));
+                        body.push_str(&format!("<aside class=\"sifr-sidenote\">{}</aside>\n", spans_to_html(&spec.spans, anchor_paths)));
                     }
                     Block::Accordion(spec) => {
                         let title = esc_xml(&spec.title);
-                        let body_text = spans_to_html(&spec.spans);
+                        let body_text = spans_to_html(&spec.spans, anchor_paths);
                         let title_dir = if crate::parser::detect_rtl(&[RichSpan::plain(&spec.title)], forced_dir) { "rtl" } else { "ltr" };
                         let text_dir = if crate::parser::detect_rtl(&spec.spans, forced_dir) { "rtl" } else { "ltr" };
                         if interactive {
@@ -291,7 +293,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                             grid.columns, grid.gap));
                         for cell in &grid.cells {
                             let dir = if crate::parser::detect_rtl(cell, forced_dir) { "rtl" } else { "ltr" };
-                            body.push_str(&format!("<div class=\"sifr-grid-cell\" dir=\"{dir}\">{}</div>\n", spans_to_html(cell)));
+                            body.push_str(&format!("<div class=\"sifr-grid-cell\" dir=\"{dir}\">{}</div>\n", spans_to_html(cell, anchor_paths)));
                         }
                         body.push_str("</div>\n");
                     }
@@ -342,14 +344,14 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         body.push_str("<table>\n<thead><tr>\n");
                         for h in headers {
                             let dir = if crate::parser::detect_rtl(h, forced_dir) { "rtl" } else { "ltr" };
-                            body.push_str(&format!("  <th dir=\"{dir}\">{}</th>\n", spans_to_html(h)));
+                            body.push_str(&format!("  <th dir=\"{dir}\">{}</th>\n", spans_to_html(h, anchor_paths)));
                         }
                         body.push_str("</tr></thead>\n<tbody>\n");
                         for row in rows {
                             body.push_str("<tr>\n");
                             for cell in row {
                                 let dir = if crate::parser::detect_rtl(cell, forced_dir) { "rtl" } else { "ltr" };
-                                body.push_str(&format!("  <td dir=\"{dir}\">{}</td>\n", spans_to_html(cell)));
+                                body.push_str(&format!("  <td dir=\"{dir}\">{}</td>\n", spans_to_html(cell, anchor_paths)));
                             }
                             body.push_str("</tr>\n");
                         }
@@ -360,7 +362,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         for b in inner {
                             if let Block::Paragraph(spans) = b {
                                 let dir = if crate::parser::detect_rtl(spans, forced_dir) { "rtl" } else { "ltr" };
-                                body.push_str(&format!("  <p dir=\"{dir}\">{}</p>\n", spans_to_html(spans)));
+                                body.push_str(&format!("  <p dir=\"{dir}\">{}</p>\n", spans_to_html(spans, anchor_paths)));
                             }
                         }
                         body.push_str("</blockquote>\n");
@@ -382,7 +384,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
 
 fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     let html = render_document(doc)?;
-    fs::write(out_path, html).map_err(|e| format!("Failed to write HTML: {e}"))
+    super::output::write_atomic(out_path, html.as_bytes(), &doc.watched_files)
 }
 
 pub(crate) fn render_document(doc: &LoadedDoc) -> Result<String, String> {
@@ -424,6 +426,7 @@ pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> 
     }
     for block in blocks {
         match block {
+            Block::NoteDefinition { .. } | Block::NotesPlaceholder { .. } => return Err("Notes must be expanded by load_document before export".into()),
             Block::Component { .. } => return Err("Component must be expanded by load_document before export".into()),
             Block::Float(spec) => spec.validate()?,
             Block::Grid(spec) => spec.validate()?,

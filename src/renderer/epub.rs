@@ -1,4 +1,3 @@
-use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 use zip::write::SimpleFileOptions;
@@ -79,9 +78,8 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         }
     }
 
-    let tmp = out_path.with_extension("tmp.epub");
-    let file = File::create(&tmp).map_err(|e| format!("Failed to create EPUB: {e}"))?;
-    let mut zip = ZipWriter::new(file);
+    let mut output = super::output::StagedOutput::new(out_path, &doc.watched_files)?;
+    let mut zip = ZipWriter::new(output.file());
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     
@@ -172,8 +170,7 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     zip.write_all(opf.as_bytes()).map_err(|e| e.to_string())?;
     
     zip.finish().map_err(|e| e.to_string())?;
-    fs::rename(&tmp, out_path).map_err(|e| format!("Failed to save EPUB: {e}"))?;
-    Ok(())
+    output.commit(&doc.watched_files)
 }
 
 

@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::f32::consts::TAU;
-use std::fs;
 use std::path::Path;
 use cosmic_text::{fontdb, Buffer, FontSystem, Metrics};
 use krilla::color::rgb;
@@ -27,8 +26,8 @@ impl Renderer for PdfRenderer {
         out_path: &Path,
         font_system: &mut FontSystem,
     ) -> Result<(), String> {
-        let mut pdf_font_cache: HashMap<fontdb::ID, PdfFont> = HashMap::new();
-        export_pdf(doc, pages, out_path, font_system, &mut pdf_font_cache)
+        let bytes = render_document(doc, pages, font_system)?;
+        super::output::write_atomic(out_path, &bytes, &doc.watched_files)
     }
 }
 
@@ -118,13 +117,13 @@ fn outline_node(entries: &[(u8, String, XyzDestination)], index: &mut usize) -> 
     node
 }
 
-fn export_pdf(
+pub(crate) fn render_document(
     doc: &LoadedDoc,
     pages: &[Vec<DrawCmd>],
-    out_path: &Path,
     font_system: &mut FontSystem,
-    pdf_font_cache: &mut HashMap<fontdb::ID, PdfFont>,
-) -> Result<(), String> {
+) -> Result<Vec<u8>, String> {
+    let mut fonts = HashMap::new();
+    let pdf_font_cache = &mut fonts;
     let (page_w, page_h) = doc.theme.page_dimensions();
     let font_family = doc.theme.font_family.as_deref();
     let mut buf = Buffer::new(font_system, Metrics::new(12.0, 18.0));
@@ -387,11 +386,7 @@ fn export_pdf(
         pdf_page.finish();
     }
     
-    let pdf_bytes = document.finish().map_err(|e| format!("Failed to generate PDF: {e:?}"))?;
-    let tmp = out_path.with_extension("tmp.pdf");
-    fs::write(&tmp, pdf_bytes).map_err(|e| format!("Failed to write PDF: {e}"))?;
-    fs::rename(&tmp, out_path).map_err(|e| format!("Failed to save PDF: {e}"))?;
-    Ok(())
+    document.finish().map_err(|e| format!("Failed to generate PDF: {e:?}"))
 }
 
 

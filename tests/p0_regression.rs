@@ -1183,3 +1183,126 @@ fn malformed_interactive_directives_are_rejected() {
         assert!(load_document(&p, &PluginRegistry::new()).is_err(), "{source}");
     }
 }
+
+
+#[test]
+fn export_never_touches_legacy_temporary_file_names() {
+    let f = Fixture::new();
+    let source = f.write("book.sifr", "# Safe output\nText.\n");
+    for format in ["pdf", "png", "html", "epub"] {
+        let legacy = f.write(&format!("book.tmp.{format}"), "DO NOT MODIFY");
+        let output = f.0.join(format!("book.{format}"));
+        let result = compile(&source, format, &output);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(fs::read_to_string(legacy).unwrap(), "DO NOT MODIFY");
+    }
+    assert!(!fs::read_dir(&f.0).unwrap().any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with(".sifr-")));
+}
+
+#[test]
+fn multi_page_png_rejects_dependency_collision_before_replacing_any_page() {
+    let f = Fixture::new();
+    let dependency = f.write("book_p2.png", "Text from an included source.\n");
+    let previous = f.write("book_p1.png", "previous export");
+    let source = f.write("book.sifr", "# First\nText.\n@pagebreak\n@include(book_p2.png)\n");
+    let result = compile(&source, "png", &f.0.join("book.png"));
+    assert!(!result.status.success());
+    assert_eq!(fs::read_to_string(dependency).unwrap(), "Text from an included source.\n");
+    assert_eq!(fs::read_to_string(previous).unwrap(), "previous export");
+}
+
+#[cfg(unix)]
+#[test]
+fn output_symlinks_and_hardlink_aliases_are_rejected() {
+    let f = Fixture::new();
+    let source = f.write("book.sifr", "# Original\n");
+    let hard = f.0.join("hard.html");
+    let soft = f.0.join("soft.html");
+    fs::hard_link(&source, &hard).unwrap();
+    std::os::unix::fs::symlink(&source, &soft).unwrap();
+    for output in [hard, soft] {
+        assert!(!compile(&source, "html", &output).status.success());
+        assert_eq!(fs::read_to_string(&source).unwrap(), "# Original\n");
+    }
+}
+
+#[test]
+fn failed_epub_keeps_last_successful_output_and_removes_stage() {
+    let f = Fixture::new();
+    let source = f.write("book.sifr", "# A book\n");
+    let output = f.write("book.epub", "last successful output");
+    let result = Command::new(env!("CARGO_BIN_EXE_sifr"))
+        .args(["compile"]).arg(source).args(["-f", "epub", "-o"]).arg(&output)
+        .env("SOURCE_DATE_EPOCH", "not-a-timestamp").output().unwrap();
+    assert!(!result.status.success());
+    assert_eq!(fs::read_to_string(output).unwrap(), "last successful output");
+    assert!(!fs::read_dir(&f.0).unwrap().any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with(".sifr-")));
+}
+
+
+#[test]
+fn numbered_endnotes_and_index_resolve_in_all_four_exports() {
+    use std::io::Read;
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let p = f.write("apparatus.sifr", include_str!("../example/book-apparatus.sifr"));
+    let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    let index = doc.blocks.iter().find_map(|b| match b {
+        Block::Index { entries, .. } => Some(entries), _ => None
+    }).unwrap();
+    assert_eq!(index[0].title, "Library");
+    assert_eq!(index[1].title, "Manuscripts");
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let links: Vec<_> = pages.iter().flatten().filter_map(|cmd| match cmd {
+        DrawCmd::Link { url, .. } => Some(url.as_str()), _ => None,
+    }).collect();
+    assert!(links.iter().filter(|url| **url == "#sifr-note-1").count() >= 2);
+    assert!(links.contains(&"#sifr-note-2"));
+    assert!(links.contains(&"#archive"));
+    assert!(links.contains(&"#library"));
+    for format in ["pdf","png","html","epub"] {
+        let out = f.0.join(format!("apparatus.{format}"));
+        let result = compile(&p, format, &out);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            let html = fs::read_to_string(out).unwrap();
+            assert!(html.contains("href=\"#sifr-note-1\""));
+            assert!(html.contains("id=\"sifr-note-1\""));
+            assert!(html.contains("class=\"sifr-index\""));
+        } else if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(out).unwrap()).unwrap();
+            let mut chapters = Vec::new();
+            for i in 0..zip.len() {
+                let mut file = zip.by_index(i).unwrap();
+                if file.name().contains("chapter_") && file.name().ends_with(".xhtml") {
+                    let mut text = String::new();
+                    file.read_to_string(&mut text).unwrap();
+                    chapters.push((file.name().to_owned(), text));
+                }
+            }
+            let note = chapters.iter().find(|(_, text)| text.contains("id=\"sifr-note-1\"")).unwrap();
+            let filename = note.0.rsplit('/').next().unwrap();
+            assert!(chapters.iter().any(|(_, text)| text.contains(&format!("href=\"{filename}#sifr-note-1\""))));
+        }
+    }
+}
+
+#[test]
+fn endnotes_validate_missing_duplicate_unused_and_unsupported_references() {
+    let f = Fixture::new();
+    for source in [
+        "Text[^missing]\n",
+        "Text[^a]\n[^a]: First\n[^a]: Second\n",
+        "[^unused]: Unreferenced\n",
+        "# Heading[^a]\n[^a]: Content\n",
+        "Text[^a]\n[^a]: Content\n@notes\n@notes\n",
+        "@index\n@index-entry[term=Missing,anchor=missing]\n@endindex\n",
+        "# Chapter {#c}\n@index\n@index-entry[term=A,anchor=c]\n@index-entry[term=A,anchor=c]\n@endindex\n",
+    ] {
+        let p = f.write("invalid.sifr", source);
+        assert!(load_document(&p, &PluginRegistry::new()).is_err(), "{source}");
+    }
+    let p = f.write("literal.sifr", "# Literal\n`[^example]`\n");
+    assert!(load_document(&p, &PluginRegistry::new()).is_ok());
+}

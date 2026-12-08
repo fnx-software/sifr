@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use super::{Block, RichSpan};
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     let mut bytes = id.bytes();
     id.len() <= 64
         && bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
@@ -109,6 +109,15 @@ pub(crate) fn validate_references(blocks: &[Block]) -> Result<bool, String> {
     let mut anchors = HashSet::new();
     let mut refs = HashSet::new();
     collect(blocks, true, &mut anchors, &mut refs)?;
+    for block in blocks {
+        if let Block::Index { entries, .. } = block {
+            for entry in entries {
+                if !anchors.contains(entry.anchor.as_str()) {
+                    return Err(format!("Index target does not exist: {}", entry.anchor));
+                }
+            }
+        }
+    }
     let mut missing: Vec<_> = refs.difference(&anchors).copied().collect();
     missing.sort_unstable();
     if !missing.is_empty() {

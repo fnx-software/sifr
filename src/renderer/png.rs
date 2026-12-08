@@ -1,4 +1,4 @@
-use std::fs;
+use std::io::Write;
 use std::path::Path;
 use cosmic_text::{Buffer, Color as CosmicColor, FontSystem, Metrics, SwashCache};
 use tiny_skia::{Color as SkiaColor, FillRule, Paint, PathBuilder as SkiaPathBuilder, Pixmap, Rect, Transform};
@@ -31,6 +31,17 @@ fn export_pngs(
     let font_family = doc.theme.font_family.as_deref();
     let mut buf_hi = Buffer::new(font_system, Metrics::new(12.0 * scale, 18.0 * scale));
 
+    let targets: Vec<_> = (0..pages.len()).map(|idx| {
+        if pages.len() == 1 {
+            out_path.to_path_buf()
+        } else {
+            let stem = out_path.file_stem().and_then(|s| s.to_str()).unwrap_or("page");
+            out_path.with_file_name(format!("{stem}_p{}.png", idx + 1))
+        }
+    }).collect();
+    super::output::check_target(out_path, &doc.watched_files)?;
+    for target in &targets { super::output::check_target(target, &doc.watched_files)?; }
+    let mut staged = Vec::with_capacity(pages.len());
     for (idx, page_cmds) in pages.iter().enumerate() {
         let mut pixmap = Pixmap::new((page_w * scale) as u32, (page_h * scale) as u32)
             .ok_or("Failed to create Pixmap")?;
@@ -97,15 +108,15 @@ fn export_pngs(
             }
         }
         
-        let target = if pages.len() == 1 {
-            out_path.to_path_buf()
-        } else {
-            let stem = out_path.file_stem().and_then(|s| s.to_str()).unwrap_or("page");
-            out_path.with_file_name(format!("{stem}_p{}.png", idx + 1))
-        };
-        let tmp = target.with_extension("tmp.png");
-        pixmap.save_png(&tmp).map_err(|e| format!("Failed to save PNG: {e}"))?;
-        fs::rename(&tmp, &target).map_err(|e| format!("Failed to rename PNG: {e}"))?;
+        let mut output = super::output::StagedOutput::new(&targets[idx], &doc.watched_files)?;
+        let bytes = pixmap.encode_png().map_err(|e| format!("Failed to encode PNG: {e}"))?;
+        output.file().write_all(&bytes).map_err(|e| format!("Failed to stage PNG: {e}"))?;
+        output.seal()?;
+        staged.push(output);
     }
+    // Render every page before replacing any output. The final per-file
+    // renames are atomic, but a multi-file set is not a filesystem transaction.
+    for target in &targets { super::output::check_target(target, &doc.watched_files)?; }
+    for output in staged { output.commit(&doc.watched_files)?; }
     Ok(())
 }

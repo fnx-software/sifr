@@ -470,7 +470,8 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             Block::BarChart(chart) => self.bar_chart(chart)?,
             Block::Place(spec) => self.place_text(spec)?,
             Block::SideNote(spec) => self.side_note(spec)?,
-            Block::Toc { .. } => return Err("TOC requires pagination resolution".into()),
+            Block::NoteDefinition { .. } | Block::NotesPlaceholder { .. } => return Err("Notes must be expanded before layout".into()),
+            Block::Toc { .. } | Block::Index { .. } => return Err("TOC/index requires pagination resolution".into()),
             Block::PageBreak => {
                 if self.commands.len() > 1 { self.next_page()?; }
             }
@@ -569,7 +570,7 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec
         let mut flow = PageFlow::for_document(doc, font_system);
         for block in &doc.blocks {
             match block {
-                Block::Toc { title, entries, .. } => flow.toc(title, entries, &known, initial)?,
+                Block::Toc { title, entries, .. } | Block::Index { title, entries } => flow.toc(title, entries, &known, initial)?,
                 Block::Paragraph(spans) => {
                     let resolved = Block::Paragraph(resolve_spans(spans, &known, initial)?);
                     flow.push_block(&resolved, &doc.monsters)?;
