@@ -450,3 +450,13 @@ page_footer_align = "center"
 ```
 
 Optional single-line headers/footers support `{title}` and `{page}` placeholders, physical alignment, and the same 10-point font as page numbers. A custom footer replaces the default numeric footer. Both occupy the page margins and require at least 24 points; overly wide decoration text fails rather than clipping. Title/theme changes invalidate cached pages. Fixed-page decorations are ignored by HTML/EPUB.
+
+### Multi-column layout (v0.5 development)
+
+```text
+@page[columns = 2, column_gap = 20, dir = auto, page_numbers = true]
+# كتاب متعدد الأعمدة
+@lorem(350, ar)
+```
+
+See [example/columns.sifr](example/columns.sifr). PDF/PNG flow across 1–4 columns in reading order, with page-wide running decorations. Tables repeat headers across column boundaries. See [theme reference](docs/theme.md) for limitations.

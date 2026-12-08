@@ -34,6 +34,8 @@ pub struct Theme {
     pub card_bg: [u8; 3],
     pub shape_color: [u8; 3],
     pub margin: f32,
+    pub columns: u8,
+    pub column_gap: f32,
     pub font_size: f32,
     pub line_height: f32,
     pub page_numbers: bool,
@@ -57,6 +59,8 @@ impl Default for Theme {
             card_bg: [247, 240, 224],
             shape_color: [180, 75, 45],
             margin: 48.0,
+            columns: 1,
+            column_gap: 18.0,
             font_size: 13.5,
             line_height: 21.0,
             page_numbers: false,
@@ -77,6 +81,11 @@ impl Theme {
             || w - self.margin * 2.0 < 80.0 || h - self.margin * 2.0 < 80.0
         {
             return Err("Invalid page margin".to_string());
+        }
+        if !(1..=4).contains(&self.columns) || !self.column_gap.is_finite() || self.column_gap < 0.0
+            || (w - 2.0 * self.margin - f32::from(self.columns - 1) * self.column_gap) / f32::from(self.columns) < 80.0
+        {
+            return Err("Invalid columns or column gap: use 1 to 4 columns with at least 80 points of width each".into());
         }
         if !self.font_size.is_finite() || self.font_size <= 2.0
             || !self.line_height.is_finite() || self.line_height < self.font_size

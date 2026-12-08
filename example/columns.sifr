@@ -1,0 +1,21 @@
+@page[columns = 2, column_gap = 20, dir = auto, page_numbers = true, page_header = {title}]
+# كتاب متعدد الأعمدة
+
+@lorem(240, ar)
+
+## النص الإنجليزي
+
+@lorem(180, en)
+
+| الاسم | العدد |
+|---|---|
+| Dragon | 3 |
+| Wolf | 5 |
+
+> تنتقل الفقرات بين الأعمدة بالترتيب الصحيح.
+
+@pagebreak
+
+## فصل جديد
+
+@lorem(350, ar)

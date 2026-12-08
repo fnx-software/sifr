@@ -31,9 +31,10 @@ impl PageFlow<'_, '_> {
     pub(super) fn rule(&mut self) -> Result<(), String> {
         self.clear_floats();
         self.ensure_room(15.0)?;
+        let (left, right) = self.column_bounds();
         self.commands.push(DrawCmd::Rect {
-            x: self.theme.margin, y: self.y + 6.0,
-            w: self.width - 2.0 * self.theme.margin, h: 1.0,
+            x: left, y: self.y + 6.0,
+            w: right - left, h: 1.0,
             color: self.theme.accent_color,
         });
         self.y += 15.0;
@@ -75,21 +76,21 @@ impl PageFlow<'_, '_> {
         let size = self.theme.font_size * 0.85;
         let height = self.theme.line_height.max(size + 4.0);
         let style = LineStyle { size, height, color: self.theme.text_color, rtl: false };
-        let left = self.theme.margin + 8.0;
-        let right = self.width - self.theme.margin - 8.0;
+        let available = self.column_width() - 16.0;
         // Preserve indentation and blank lines. Expand tabs to four spaces.
         // Long code lines are rejected rather than clipped or silently broken.
         for line in code.split('\n') {
             let spans = crate::parser::highlight::highlight_line(lang, &line.replace('\t', "    "));
-            if self.measure.measure(self.fonts, &spans, size, height, false) > right - left {
+            if self.measure.measure(self.fonts, &spans, size, height, false) > available {
                 return Err("Code line exceeds the available width; break the line or reduce the font size".into());
             }
             self.ensure_room(height)?;
+            let (left, right) = self.column_bounds();
             self.commands.push(DrawCmd::Rect {
-                x: self.theme.margin, y: self.y, w: self.width - 2.0 * self.theme.margin,
+                x: left, y: self.y, w: right - left,
                 h: height, color: self.theme.card_bg,
             });
-            self.emit(spans, left, right, style);
+            self.emit(spans, left + 8.0, right - 8.0, style);
             self.y += height;
         }
         self.y += 9.0;
@@ -127,7 +128,7 @@ impl PageFlow<'_, '_> {
 
     fn draw_row(&mut self, row: &Row, width: f32, rtl: bool, header: bool) {
         let top = self.y;
-        let left = self.theme.margin;
+        let (left, _) = self.column_bounds();
         let total = width * row.cells.len() as f32;
         if header {
             self.commands.push(DrawCmd::Rect { x: left, y: top, w: total, h: row.height, color: self.theme.card_bg });
@@ -163,7 +164,7 @@ impl PageFlow<'_, '_> {
         if headers.is_empty() || rows.iter().any(|row| row.len() != headers.len()) {
             return Err("Every table row must have the same nonzero number of columns as its header".into());
         }
-        let width = (self.width - 2.0 * self.theme.margin) / headers.len() as f32;
+        let width = self.column_width() / headers.len() as f32;
         if width < 40.0 {
             return Err("Too many table columns for the page width".into());
         }
@@ -188,7 +189,7 @@ impl PageFlow<'_, '_> {
                     self.draw_row(&header, width, rtl, true);
                     header_drawn = true;
                 } else if self.y + row.height > self.bottom() {
-                    self.next_page()?;
+                    self.advance_flow()?;
                     self.draw_row(&header, width, rtl, true);
                 }
                 self.draw_row(&row, width, rtl, false);
@@ -213,7 +214,7 @@ impl PageFlow<'_, '_> {
             let indent = (entry.level.saturating_sub(1) as f32) * 12.0;
             let spans = vec![RichSpan::plain(&entry.title)];
             let style = self.line_style(&spans);
-            let width = self.width - 2.0 * self.theme.margin - indent - number_width - 14.0;
+            let width = self.column_width() - indent - number_width - 14.0;
             if width <= 0.0 { return Err("TOC entry has insufficient width".into()); }
             let tokens = spans_to_tokens(&spans);
             let mut index = 0;
@@ -227,8 +228,7 @@ impl PageFlow<'_, '_> {
                 index = next;
             }
             self.ensure_room(lines.len().max(1) as f32 * style.height + 4.0)?;
-            let left = self.theme.margin;
-            let right = self.width - self.theme.margin;
+            let (left, right) = self.column_bounds();
             let (a, b, number_x) = if rtl {
                 (left + number_width + 14.0, right - indent, left)
             } else {

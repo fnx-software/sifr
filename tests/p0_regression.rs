@@ -680,3 +680,85 @@ fn too_wide_page_decoration_is_not_silently_clipped() {
     let result = sifr::layout::layout_pages(&doc, &mut FontSystem::new());
     assert!(result.is_err());
 }
+
+#[test]
+fn columns_flow_in_reading_order_with_one_footer_per_page() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let fixture = Fixture::new();
+    for (dir, rtl) in [("ltr", false), ("rtl", true), ("auto", true)] {
+        let first = if rtl { "مرحبا" } else { "Start" };
+        let mut source = format!("@page[columns = 2, column_gap = 20, dir = {dir}, page_numbers = true]\n{first}\n\n");
+        for i in 0..80 { source.push_str(&format!("Entry {i:03}\n\n")); }
+        let path = fixture.write("columns.sifr", &source);
+        let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+        let (w, h) = doc.theme.page_dimensions();
+        let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+        assert!(pages.len() >= 2);
+        let mut expected = 0;
+        for page in &pages {
+            let mut footer = 0;
+            for cmd in page {
+                if let DrawCmd::RichLine { spans, x_start, x_end, y, .. } = cmd {
+                    if *y >= h - doc.theme.margin { footer += 1; continue; }
+                    assert!((*x_end <= w / 2.0 - 9.9 && *x_start >= doc.theme.margin - 0.1)
+                        || (*x_start >= w / 2.0 + 9.9 && *x_end <= w - doc.theme.margin + 0.1));
+                    let text = plain_text(spans);
+                    if text.starts_with("Entry ") {
+                        assert_eq!(text, format!("Entry {expected:03}"));
+                        expected += 1;
+                    }
+                }
+            }
+            assert_eq!(footer, 1);
+        }
+        let body: Vec<_> = pages[0].iter().filter_map(|cmd| match cmd {
+            DrawCmd::RichLine { x_start, y, .. } if *y < h - doc.theme.margin => Some(*x_start),
+            _ => None,
+        }).collect();
+        assert_eq!(body[0] > w / 2.0, rtl);
+        assert!(body.iter().any(|x| *x < w / 2.0) && body.iter().any(|x| *x > w / 2.0));
+        assert_eq!(expected, 80);
+    }
+}
+
+#[test]
+fn columns_validate_and_explicit_break_advances_physical_page() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    for settings in ["columns = 0", "columns = 5", "columns = 2, column_gap = 999", "column_gap = -1"] {
+        let path = f.write("invalid.sifr", &format!("@page[{settings}]\nText\n"));
+        assert!(load_document(&path, &PluginRegistry::new()).is_err());
+    }
+    let path = f.write("explicit.sifr", "@page[columns = 2]\nFirst\n\n@pagebreak\nSecond\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 2);
+    assert!(pages[1].iter().any(|cmd| matches!(cmd, DrawCmd::RichLine { spans, x_start, .. }
+        if plain_text(spans) == "Second" && *x_start == doc.theme.margin)));
+    let path = f.write("circle.sifr", "@page[columns = 2]\n@circle(cx=150,r=30)\nText\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert!(layout_pages(&doc, &mut FontSystem::new()).is_err());
+}
+
+#[test]
+fn columns_repeat_table_header_after_column_transition() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let mut input = String::from("@page[columns = 2, column_gap = 20]\n| Name | Qty |\n|---|---|\n");
+    for i in 0..45 { input.push_str(&format!("| Item {i} | 1 |\n")); }
+    let path = f.write("table.sifr", &input);
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let (w, _) = doc.theme.page_dimensions();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let headers: Vec<_> = pages[0].iter().filter_map(|cmd| match cmd {
+        DrawCmd::RichLine { spans, x_start, .. } if plain_text(spans) == "Name" => Some(*x_start),
+        _ => None,
+    }).collect();
+    assert_eq!(headers.len(), 2);
+    assert!(headers[0] < w / 2.0 && headers[1] > w / 2.0);
+    let rows = pages.iter().flatten().filter(|cmd| matches!(cmd, DrawCmd::RichLine { spans, .. } if plain_text(spans).starts_with("Item "))).count();
+    assert_eq!(rows, 45);
+}

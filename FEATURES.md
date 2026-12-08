@@ -1,8 +1,8 @@
 # Sifr — Feature Tracking
 
-> آخر تحديث: 2026-12-08 | الإصدار في Cargo: 0.3.0 | العمل نحو 0.4.0
+> آخر تحديث: 2026-12-08 | الإصدار في Cargo: 0.3.0 | العمل نحو 0.4.0 و0.5.0
 
-## P0 stabilization (pending CI)
+## P0 stabilization (regression CI passes)
 
 - CLI delegates to the shared library parser, layout and renderers.
 - Unicode first-strong direction replaces script-range heuristics.
@@ -44,14 +44,14 @@
 ## 🟡 قيد التنفيذ (v0.4)
 
 ### Markdown (توسعة)
-- [x] Local PNG/JPEG, width, caption, all four formats (verification pending)
-- [x] External HTTP/HTTPS/mailto PDF annotations and HTML/EPUB links (verification pending)
+- [x] Local PNG/JPEG, width, caption, all four formats (Linux regression CI passes for v0.4)
+- [x] External HTTP/HTTPS/mailto PDF annotations and HTML/EPUB links (Linux regression CI passes for v0.4)
 - [x] Inline code (monospace paged and semantic; CI pending): `` `code` ``
-- [x] Code blocks: basic lexical highlighting for common languages, preserved indentation (verification pending; full grammar deferred)
-- [x] Tables: equal-width paged columns, wrapped cells, atomic rows, repeated headers, RTL order (CI pending)
+- [x] Code blocks: basic lexical highlighting for common languages, preserved indentation (basic highlighting tested in Linux CI; full grammar deferred)
+- [x] Tables: equal-width paged columns, wrapped cells, atomic rows, repeated headers, RTL order (Linux regression CI passes for v0.4)
 - [x] Blockquotes: `> quote` (paged and semantic; CI pending)
 - [x] Horizontal rules: `---` (paged and semantic; CI pending)
-- [x] Strikethrough: semantic/paged glyph-range decoration (verification pending)
+- [x] Strikethrough: semantic/paged glyph-range decoration (Linux regression CI passes for v0.4)
 
 ### التوثيق
 - [x] `FEATURES.md` — هذا الملف
@@ -72,7 +72,7 @@
 
 ### Layout Engine
 - [ ] Grid layout (مثل CSS Grid)
-- [ ] Multi-column text
+- [x] Multi-column text: 1–4 equal-width columns, reading order, repeated table headers and checkpoints (v0.5 CI pending)
 - [ ] General floats (ليس فقط دوائر)
 - [ ] Side notes / marginalia
 - [ ] Absolute positioning
@@ -84,7 +84,7 @@
 - [ ] Font fallback chains
 
 ### References
-- [x] Table of Contents: actual paged references, semantic heading links (CI pending)
+- [x] Table of Contents: actual paged references, semantic heading links (Linux regression CI passes for v0.4)
 - [x] Basic automatic PDF/PNG page numbering (34 Rust tests pass on macOS and Linux)
 - [x] Basic named heading anchors and numeric page references (PDF/PNG; verification pending)
 - [ ] Footnotes
@@ -155,7 +155,7 @@
 - [x] Incremental layout (1d37e02): 30 Rust tests pass on macOS and Linux; warm tail-edit benchmark 73.42x and 253.04x respectively; 239/240 blocks and 43 pages reused. PDF parity passed in CI.
 - [ ] Incremental parsing, suffix convergence, and incremental rendering.
 - [ ] Live preview interface and full visual/print conformance.
-- [x] Correct quickstart/example to avoid unimplemented cross-reference syntax, include sample data, and add all-format example regression test (verification pending).
+- [x] Correct quickstart/example to avoid unimplemented cross-reference syntax, include sample data, and add all-format example regression test (Linux regression CI passes for v0.4).
 
 ## Page numbering
 
@@ -163,7 +163,8 @@
 - [x] Theme and @page overrides; minimum margin validation.
 - [x] Full/incremental layout parity tests and multi-page geometry tests.
 - [x] Verify CI and macOS tests (34 passed); real numbered PDF generation succeeded.
-- [ ] Clickable links, TOC, custom header/footer templates and numbering styles.
+- [x] External PDF link annotations, TOC and custom running decorations.
+- [ ] Clickable internal PDF references and additional numbering styles.
 
 ## Named anchors and page references
 
@@ -171,13 +172,19 @@
 - [x] Bounded multi-pass pagination and actual heading first-line page numbers.
 - [x] Preserve semantic heading IDs in HTML/EPUB; reject fixed page references there.
 - [x] Conservative full-layout fallback for references in watch mode.
-- [ ] Verify CI, actual exports, and reference-driven pagination parity.
+- [x] 41 Rust tests passed on macOS and Linux at 2cd88f9; actual PDF reference export succeeded.
 
 ## v0.4 document blocks
 
 - [x] Paged table, quote, rule and code rendering; strict table/fence validation; cross-format example tests.
 - [x] Paged Markdown and local raster assets, links, decorations and code highlighting pass Linux Rust CI at ed3e55f.
-- [ ] Verify complete v0.4 sample, visual QA, headers/footers and final release gates.
-- [x] Local raster assets, external PDF links, strike decorations and lexical highlighting implemented; pending CI and visual QA.
-- [x] Automatic TOC, generated IDs, actual page convergence and semantic links; validation pending.
-- [x] Running header/footer templates with title/page placeholders and alignment, tested for cache invalidation (CI pending).
+- [ ] Visual QA, JPEG-specific cross-format test and final release gates.
+- [x] Local raster assets, external PDF links, strike decorations and lexical highlighting implemented; Linux regression CI passes, visual QA pending.
+- [x] Automatic TOC, generated IDs, actual page convergence and semantic links; Linux regression CI passes.
+- [x] Running header/footer templates with title/page placeholders and alignment, tested for cache invalidation (Linux regression CI passes for v0.4).
+
+## v0.5 layout development
+
+- [x] Column-aware paged flow, explicit page breaks, page-wide decorations, RTL/LTR order and safe incremental checkpoints (CI pending).
+- [ ] Column balancing, spanning blocks, column-aware floats, grid, marginalia, absolute positioning, declarative components, typography controls, footnotes and index.
+- [ ] Cross-format visual regression and final release gate.

@@ -11,6 +11,7 @@ use super::flow::{FlowCheckpoint, PageFlow};
 
 struct CachedLayout {
     title: String,
+    column_rtl: bool,
     theme: Theme,
     monsters: HashMap<String, Monster>,
     blocks: Vec<Block>,
@@ -37,6 +38,7 @@ impl LayoutCache {
         &mut self, doc: &LoadedDoc, fonts: &mut FontSystem,
     ) -> Result<(&[Vec<DrawCmd>], ReuseStats), String> {
         doc.theme.validate()?;
+        let column_rtl = crate::parser::document_is_rtl(doc);
 
         // A later edit can change an earlier forward reference. Do not reuse
         // prefix checkpoints for reference-bearing documents until dependency
@@ -46,6 +48,7 @@ impl LayoutCache {
             let stats = ReuseStats { total_blocks: doc.blocks.len(), ..ReuseStats::default() };
             self.previous = Some(CachedLayout {
                 title: doc.title.clone(),
+                column_rtl,
                 theme: doc.theme.clone(),
                 monsters: doc.monsters.clone(),
                 blocks: doc.blocks.clone(),
@@ -59,6 +62,7 @@ impl LayoutCache {
         // A stable font database is maintained by the calling watch process.
         let reusable = self.previous.as_ref().filter(|previous| {
             previous.title == doc.title && previous.theme == doc.theme && previous.monsters == doc.monsters
+                && (doc.theme.columns == 1 || previous.column_rtl == column_rtl)
         });
         let common = reusable.map_or(0, |previous| {
             previous.blocks.iter().zip(&doc.blocks)
@@ -110,6 +114,7 @@ impl LayoutCache {
         // valid checkpoint set so the next corrected edit can still reuse it.
         self.previous = Some(CachedLayout {
                 title: doc.title.clone(),
+                column_rtl,
             theme: doc.theme.clone(),
             monsters: doc.monsters.clone(),
             blocks: doc.blocks.clone(),
@@ -312,6 +317,20 @@ mod tests {
     }
 
     #[test]
+    fn column_checkpoints_preserve_flow_and_invalidate_direction() {
+        let mut fonts = FontSystem::new();
+        let mut cache = LayoutCache::default();
+        let mut doc = document((0..80).map(|i| paragraph(format!("Paragraph {i}"))).collect());
+        doc.theme.columns = 2;
+        doc.theme.page_numbers = true;
+        assert_parity(&mut cache, &doc, &mut fonts);
+        doc.blocks[60] = paragraph("Updated paragraph");
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 60);
+        doc.theme.dir = Some("rtl".into());
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
+    }
+
+    #[test]
     #[ignore = "informational release benchmark; run explicitly"]
     fn benchmark_tail_edit() {
         use std::time::Instant;
@@ -342,3 +361,4 @@ mod tests {
             full[2], incremental[2], full[2] / incremental[2]);
     }
 }
+

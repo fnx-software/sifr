@@ -94,6 +94,19 @@ pub struct LoadedDoc {
     pub watched_files: Vec<PathBuf>,
 }
 
+pub(crate) fn document_is_rtl(doc: &LoadedDoc) -> bool {
+    match doc.theme.dir.as_deref() {
+        Some(d) if d.eq_ignore_ascii_case("rtl") => return true,
+        Some(d) if d.eq_ignore_ascii_case("ltr") => return false,
+        _ => {}
+    }
+    doc.blocks.iter().find_map(|block| match block {
+        Block::Heading { spans, .. } | Block::Paragraph(spans) | Block::ListItem { spans, .. } => first_strong_direction(spans),
+        Block::StatBlock { id } => doc.monsters.get(id).and_then(|m| first_strong_direction(&[RichSpan::plain(&m.name)])),
+        _ => None,
+    }).unwrap_or(false)
+}
+
 pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Result<LoadedDoc, String> {
     // (نفس دالة load_document السابقة بدون تغيير)
     let mut visited = HashSet::new();
@@ -185,6 +198,8 @@ fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) -> Result<(), St
             "font" | "font_family" => theme.font_family = Some(v.clone()),
             "dir" | "direction" => theme.dir = Some(v.clone()),
             "margin" => { theme.margin = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            "columns" => { theme.columns = v.parse::<u8>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            "column_gap" => { theme.column_gap = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
             "font_size" | "text_size" => { theme.font_size = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
             "line_height" => { theme.line_height = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
             "page_numbers" => { theme.page_numbers = v.parse::<bool>().map_err(|_| format!("Invalid {k}: {v}"))?; }
