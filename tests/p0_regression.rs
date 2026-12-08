@@ -309,3 +309,66 @@ fn checked_in_quickstart_compiles_in_all_supported_formats() {
         }
     }
 }
+
+#[test]
+fn page_numbers_are_opt_in_sequential_and_in_the_footer() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    use sifr::theme::PageNumberAlign;
+    let f = Fixture::new();
+    let source = f.write("pages.sifr", "# First\n\n@pagebreak\n\n# Second\n\n@pagebreak\n\n# Third\n");
+    let mut doc = load_document(&source, &PluginRegistry::new()).unwrap();
+    let mut fonts = FontSystem::new();
+    let initial = layout_pages(&doc, &mut fonts).unwrap();
+    assert_eq!(initial.len(), 3);
+    doc.theme.page_numbers = true;
+    doc.theme.page_number_start = 10;
+    let (w, h) = doc.theme.page_dimensions();
+    for align in [PageNumberAlign::Left, PageNumberAlign::Center, PageNumberAlign::Right] {
+        doc.theme.page_number_align = align;
+        let pages = layout_pages(&doc, &mut fonts).unwrap();
+        assert_eq!(pages.len(), 3);
+        for (index, page) in pages.iter().enumerate() {
+            assert_eq!(&page[..page.len()-1], initial[index].as_slice());
+            let DrawCmd::RichLine { spans, x_start, x_end, y, line_height, rtl, .. } = page.last().unwrap() else {
+                panic!("expected footer");
+            };
+            assert_eq!(plain_text(spans), (10 + index).to_string());
+            assert!(!rtl);
+            assert!(*y >= h - doc.theme.margin);
+            assert!(*y + *line_height <= h);
+            let expected = match align {
+                PageNumberAlign::Left => doc.theme.margin,
+                PageNumberAlign::Center => w / 2.0,
+                PageNumberAlign::Right => w - doc.theme.margin,
+            };
+            let actual = match align {
+                PageNumberAlign::Left => *x_start,
+                PageNumberAlign::Center => (*x_start + *x_end) / 2.0,
+                PageNumberAlign::Right => *x_end,
+            };
+            assert!((actual - expected).abs() < 0.01);
+        }
+    }
+}
+
+#[test]
+fn page_number_settings_validate_and_override_theme() {
+    use sifr::theme::PageNumberAlign;
+    let f = Fixture::new();
+    f.write("theme.toml", "page_numbers = true\npage_number_start = 4\npage_number_align = \"left\"\n");
+    let path = f.write("book.sifr", "@theme(theme.toml)\n@page[page_number_start = 20, page_number_align = right]\n\n# Book\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert!(doc.theme.page_numbers);
+    assert_eq!(doc.theme.page_number_start, 20);
+    assert_eq!(doc.theme.page_number_align, PageNumberAlign::Right);
+    let invalid = f.write("invalid.sifr", "@theme(theme.toml)\n# Book\n");
+    for settings in [
+        "page_number_start = 0",
+        "page_number_align = \"unknown\"",
+        "page_numbers = true\nmargin = 10.0",
+    ] {
+        f.write("theme.toml", settings);
+        assert!(load_document(&invalid, &PluginRegistry::new()).is_err(), "{settings}");
+    }
+}

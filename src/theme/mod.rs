@@ -1,5 +1,27 @@
 use serde::Deserialize;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PageNumberAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+impl std::str::FromStr for PageNumberAlign {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "left" => Ok(Self::Left),
+            "center" => Ok(Self::Center),
+            "right" => Ok(Self::Right),
+            _ => Err(format!("Invalid page_number_align: {value}; expected left, center or right")),
+        }
+    }
+}
+
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Theme {
@@ -14,6 +36,9 @@ pub struct Theme {
     pub margin: f32,
     pub font_size: f32,
     pub line_height: f32,
+    pub page_numbers: bool,
+    pub page_number_start: u32,
+    pub page_number_align: PageNumberAlign,
 }
 
 impl Default for Theme {
@@ -30,6 +55,9 @@ impl Default for Theme {
             margin: 48.0,
             font_size: 13.5,
             line_height: 21.0,
+            page_numbers: false,
+            page_number_start: 1,
+            page_number_align: PageNumberAlign::Center,
         }
     }
 }
@@ -47,6 +75,12 @@ impl Theme {
             || self.line_height + 30.0 > h - 2.0 * self.margin
         {
             return Err("Invalid font size or line height".to_string());
+        }
+        if self.page_number_start == 0 {
+            return Err("Page numbering must start at 1 or greater".to_string());
+        }
+        if self.page_numbers && self.margin < 24.0 {
+            return Err("Page numbers require a page margin of at least 24 points".to_string());
         }
         if let Some(dir) = self.dir.as_deref() {
             if !["rtl", "ltr", "auto"].iter().any(|v| dir.eq_ignore_ascii_case(v)) {

@@ -88,6 +88,9 @@ accent_color = [146, 38, 16]
 margin       = 42.0
 font_size    = 15.0
 line_height  = 24.0
+page_numbers = true
+page_number_start = 1
+page_number_align = "center"
 ```
 
 ### 3. ملف `monsters.toml`:
@@ -121,7 +124,7 @@ sifr watch book.sifr -f pdf
 
 ---
 
-**ملاحظة:** الإحالات إلى الصفحات مثل `\ref{dragon-details}`، وتعريف المراجع وأرقام الصفحات التلقائية، ما زالت ضمن خارطة الطريق وليست جزءًا من الصيغة المدعومة حاليًا. المثال أعلاه وملفات `example/` يستخدمان الميزات المنفذة فقط.
+**ملاحظة:** الإحالات إلى الصفحات مثل `\ref{dragon-details}` وتعريف المراجع ما زالا ضمن خارطة الطريق. ترقيم الصفحات متاح في PDF وPNG. المثال أعلاه وملفات `example/` يستخدمان الميزات المنفذة فقط.
 
 ## 📚 صيغة Sifr
 
@@ -382,4 +385,17 @@ session, not cold compilation, full PDF export, or watch polling/debounce latenc
 [Linux benchmark](https://github.com/fnx-software/sifr/actions/runs/48122447494).
 
 The checked-in quickstart example now contains its data and theme dependencies.
-Cross-reference and page-number syntax remains on the roadmap.
+Cross-reference syntax remains on the roadmap; basic page numbering is now implemented.
+
+
+### Automatic page numbering (PDF / PNG)
+
+Enable it in the TOML theme:
+
+```toml
+page_numbers = true
+page_number_start = 1
+page_number_align = "center"
+```
+
+Or override the same settings using `@page[page_numbers = true, page_number_start = 5, page_number_align = right]`. Alignment is physical (`left`, `center`, `right`), independent of paragraph direction. Numbers use decimal Western digits, a fixed 10-point size, and the theme text color and font. With numbering enabled, the margin must be at least 24 points. Numbering is disabled by default for existing documents. HTML and reflowable EPUB ignore this page decoration. Full and incremental layouts both finalize each page once, and changing numbering settings invalidates the previous layout. Explicitly positioned shapes may still intrude into margins; general header/footer templates and cross-references are separate future features.

@@ -5,3 +5,6 @@ accent_color = [146, 38, 16]
 margin       = 42.0
 font_size    = 15.0
 line_height  = 24.0
+page_numbers = true
+page_number_start = 1
+page_number_align = "center"
