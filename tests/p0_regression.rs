@@ -570,7 +570,7 @@ fn invalid_images_fail_instead_of_exporting_broken_content() {
     f.write("bad.png", "not an image");
     let source = f.write("bad.sifr", "![Broken](bad.png)\n");
     for format in ["pdf", "png", "html", "epub"] {
-        let output = f.0.join(format!("bad.{format}"));
+        let output = f.0.join(format!("invalid-output.{format}"));
         assert!(!compile(&source, format, &output).status.success());
         assert!(!output.exists());
     }
