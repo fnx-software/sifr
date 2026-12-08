@@ -22,7 +22,7 @@ pub(super) struct FlowCheckpoint {
     pub(super) blocks: usize,
     pub(super) finished_pages: usize,
     command_count: usize,
-    pub(super) y: f32,
+    y: f32,
 }
 
 pub(super) struct PageFlow<'a, 'f> {
@@ -33,7 +33,7 @@ pub(super) struct PageFlow<'a, 'f> {
     pub(super) height: f32,
     pub(super) pages: Vec<Vec<DrawCmd>>,
     pub(super) commands: Vec<DrawCmd>,
-    y: f32,
+    pub(super) y: f32,
     pub(super) obstacles: Vec<CircleObstacle>,
     anchor_pages: HashMap<String, u64>,
 }
