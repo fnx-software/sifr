@@ -24,8 +24,10 @@ pub fn parse_kv_block(raw: &str) -> Vec<(String, String)> {
 
 pub fn extract_arg(line: &str) -> String {
     if let (Some(a), Some(b)) = (line.find('('), line.rfind(')')) {
+        if a >= b { return String::new(); }
         line[a + 1..b].trim().trim_matches('"').trim_matches('\'').to_string()
     } else if let (Some(a), Some(b)) = (line.find('['), line.rfind(']')) {
+        if a >= b { return String::new(); }
         line[a + 1..b].trim().trim_matches('"').trim_matches('\'').to_string()
     } else {
         String::new()
@@ -39,6 +41,7 @@ pub fn parse_sifr_recursive(
     blocks: &mut Vec<Block>,
     theme_path: &mut Option<PathBuf>,
     page_overrides: &mut Vec<(String, String)>,
+    data_paths: &mut Vec<PathBuf>,
     doc_title: &mut Option<String>,
     plugin_registry: &PluginRegistry,
 ) -> Result<(), String> {
@@ -78,6 +81,7 @@ pub fn parse_sifr_recursive(
             while i + 1 < lines.len() && !combined.contains(']') {
                 i += 1; combined.push('\n'); combined.push_str(lines[i]);
             }
+            if !combined.contains(']') { return Err(format!("Unclosed command in {}", file_path.display())); }
             let cmd_name = combined.split('[').next().unwrap_or("").trim();
             let inner = combined.find('[').and_then(|a| combined.rfind(']').map(|b| &combined[a + 1..b])).unwrap_or("");
             let pairs = parse_kv_block(inner);
@@ -93,11 +97,17 @@ pub fn parse_sifr_recursive(
                     }
                     blocks.push(Block::Circle { cx, cy, r, pad });
                 }
+                "@StatBlock" => {
+                    let id = pairs.into_iter().find(|(k, _)| k == "id").map(|(_, v)| v).filter(|v| !v.is_empty()).ok_or("Missing StatBlock id")?;
+                    blocks.push(Block::StatBlock { id });
+                }
                 _ => {
                     if let Some(plugin_name) = cmd_name.strip_prefix('@') {
                         if plugin_registry.has_plugin(plugin_name) {
                             let data: HashMap<String, String> = pairs.into_iter().collect();
                             blocks.push(Block::PluginBlock { plugin_name: plugin_name.to_string(), data });
+                        } else {
+                            return Err(format!("Unknown command: {cmd_name}"));
                         }
                     }
                 }
@@ -111,10 +121,34 @@ pub fn parse_sifr_recursive(
         } else if line.starts_with("@include(") {
             flush_para(&mut para_buf, blocks);
             let rel = extract_arg(line);
-            parse_sifr_recursive(&parent_dir.join(rel), visited, watched, blocks, theme_path, page_overrides, doc_title, plugin_registry)?;
+            parse_sifr_recursive(&parent_dir.join(rel), visited, watched, blocks, theme_path, page_overrides, data_paths, doc_title, plugin_registry)?;
         } else if line.starts_with("@theme(") {
             flush_para(&mut para_buf, blocks);
             *theme_path = Some(parent_dir.join(extract_arg(line)));
+        } else if line.starts_with("@data(") {
+            flush_para(&mut para_buf, blocks);
+            data_paths.push(parent_dir.join(extract_arg(line)));
+        } else if line.starts_with("@lorem(") {
+            flush_para(&mut para_buf, blocks);
+            let arg = extract_arg(line);
+            let mut count = 100_usize;
+            let mut arabic = false;
+            for part in arg.split(',').map(str::trim) {
+                match part {
+                    "ar" => arabic = true,
+                    "en" => arabic = false,
+                    _ => count = part.parse::<usize>().map_err(|_| format!("Invalid lorem argument: {part}"))?,
+                }
+            }
+            if count > 100_000 { return Err("Lorem count exceeds 100000 words".to_string()); }
+            blocks.push(Block::Paragraph(vec![RichSpan::plain(generate_lorem(count, arabic))]));
+        } else if line.starts_with("@StatBlock(") || line.starts_with("@StatBlock[") {
+            flush_para(&mut para_buf, blocks);
+            let id = parse_kv_block(&extract_arg(line)).into_iter()
+                .find(|(k, _)| k == "id").map(|(_, v)| v)
+                .unwrap_or_else(|| extract_arg(line));
+            if id.is_empty() { return Err("Missing StatBlock id".to_string()); }
+            blocks.push(Block::StatBlock { id });
         } else if line == "@pagebreak" || line == "@pagebreak()" {
             flush_para(&mut para_buf, blocks);
             blocks.push(Block::PageBreak);
@@ -142,9 +176,8 @@ pub fn parse_sifr_recursive(
             blocks.push(Block::ListItem { ordered: false, index: 0, spans: parse_inline_spans(text.trim()) });
         } else if line.starts_with("![") {
             flush_para(&mut para_buf, blocks);
-            if let Some((path, alt, width)) = parse_image_line(line) {
-                blocks.push(Block::Image { path, alt, width, caption: None });
-            }
+            let (path, alt, width) = parse_image_line(line).ok_or("Invalid image syntax")?;
+            blocks.push(Block::Image { path, alt, width, caption: None });
         } else if parse_code_fence(line).is_some() {
             flush_para(&mut para_buf, blocks);
             let lang = parse_code_fence(line).unwrap().to_string();
@@ -194,4 +227,27 @@ pub fn parse_sifr_recursive(
     flush_para(&mut para_buf, blocks);
     visited.remove(&canonical);
     Ok(())
+}
+
+fn generate_lorem(count: usize, arabic: bool) -> String {
+    const LATIN: &[&str] = &[
+        "Lorem ", "ipsum ", "dolor ", "sit ", "amet, ", "consectetur ", "adipiscing ", "elit. ",
+        "Sed ", "do ", "eiusmod ", "tempor ", "incididunt ", "ut ", "labore ", "et ", "dolore ",
+        "magna ", "aliqua. ", "Ut ", "enim ", "ad ", "minim ", "veniam, ", "quis ", "nostrud ",
+        "exercitation ", "ullamco ", "laboris ", "nisi ", "ut ", "aliquip ", "ex ", "ea ", "commodo ",
+        "consequat. ", "Duis ", "aute ", "irure ", "dolor ", "in ", "reprehenderit ", "in ",
+        "voluptate ", "velit ", "esse ", "cillum ", "dolore ", "eu ", "fugiat ", "nulla ", "pariatur. ",
+    ];
+    const ARABIC: &[&str] = &[
+        "في ", "أعماق ", "المكتبة ", "القديمة ", "حيث ", "تتراكم ", "المخطوطات ", "والأسفار ",
+        "المذهّبة، ", "تنبعث ", "حكايات ", "المغامرين ", "عبر ", "صفحات ", "مرتبة ", "بعناية ",
+        "فائقة. ", "كل ", "فصل ", "يحمل ", "أسراراً ", "جديدة ", "تُروى ", "بوضوح ", "وجمال ",
+        "في ", "التنضيد ", "والطباعة. ",
+    ];
+    let bank = if arabic { ARABIC } else { LATIN };
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        out.push(bank[i % bank.len()]);
+    }
+    out.join("")
 }

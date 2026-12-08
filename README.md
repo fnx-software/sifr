@@ -49,7 +49,7 @@
 
 ### من المصدر
 ```bash
-git clone https://github.com/yourname/sifr
+git clone https://github.com/fnx-software/sifr.git
 cd sifr
 cargo build --release
 # executable في target/release/sifr
@@ -241,7 +241,7 @@ cargo clippy          # lint
 
 انظر [`FEATURES.md`](./FEATURES.md) للتفاصيل الكاملة.
 
-**v0.4 (الحالي)**: Markdown كامل + توثيق
+**v0.4 (قيد التطوير)**: Markdown كامل + توثيق
 **v0.5**: Components system + Layout engine
 **v0.6**: Interactive HTML + GUI
 
@@ -259,3 +259,7 @@ MIT License — انظر `LICENSE`.
 - [krilla](https://github.com/Lauriatus/krilla) — توليد PDF
 - [tiny-skia](https://github.com/linebender/tiny-skia) — rasterization
 - [Typst](https://typst.app) — الإلهام (ولكن بمسار مختلف)
+
+### Current export limitations
+
+PDF/PNG currently support the v0.3 paged block set. Advanced Markdown blocks (images, tables, code blocks, blockquotes and horizontal rules) require further paged-layout work; the CLI now fails explicitly instead of dropping those blocks. EPUB image packaging and custom plugin rendering are not implemented. Legacy Sifr `*bold*` and `_italic_` remain supported. Unicode first-strong direction is used for automatic paragraph direction; visual bidi validation is still required.

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use cosmic_text::{Attrs, Buffer, Color as CosmicColor, Family, FontSystem, Metrics, Shaping, SwashCache};
 use tiny_skia::{Color as SkiaColor, FillRule, Paint, PathBuilder as SkiaPathBuilder, Pixmap, Rect, Transform};
-use crate::layout::{DrawCmd, measure_rich_width, span_attrs};
+use crate::layout::{DrawCmd, measure_rich_width, span_attrs, directional_spans};
 use crate::parser::LoadedDoc;
 
 pub struct PngRenderer;
@@ -57,6 +57,8 @@ fn export_pngs(
                     }
                 }
                 DrawCmd::RichLine { spans, x_start, x_end, y, font_size, line_height, color, rtl } => {
+                    let directed = directional_spans(spans, *rtl);
+                    let spans = &directed;
                     let fs_hi = font_size * scale;
                     let lh_hi = line_height * scale;
                     let line_w_hi = measure_rich_width(font_system, spans, fs_hi, lh_hi, font_family);

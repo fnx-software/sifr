@@ -1,26 +1,26 @@
 use super::RichSpan;
 
-pub fn is_arabic_char(c: char) -> bool {
-    matches!(c as u32, 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF)
+use unicode_bidi::{bidi_class, BidiClass};
+
+/// Unicode first-strong paragraph direction. Digits, punctuation and combining
+/// marks do not determine the base direction.
+pub fn first_strong_direction(spans: &[RichSpan]) -> Option<bool> {
+    for c in spans.iter().flat_map(|span| span.text.chars()) {
+        match bidi_class(c) {
+            BidiClass::R | BidiClass::AL => return Some(true),
+            BidiClass::L => return Some(false),
+            _ => {}
+        }
+    }
+    None
 }
 
 pub fn detect_rtl(spans: &[RichSpan], forced_dir: Option<&str>) -> bool {
-    match forced_dir.map(|s| s.to_lowercase()).as_deref() {
-        Some("rtl") => return true,
-        Some("ltr") => return false,
-        _ => {}
+    match forced_dir {
+        Some(d) if d.eq_ignore_ascii_case("rtl") => true,
+        Some(d) if d.eq_ignore_ascii_case("ltr") => false,
+        _ => first_strong_direction(spans).unwrap_or(false),
     }
-    for sp in spans {
-        for c in sp.text.chars() {
-            if is_arabic_char(c) {
-                return true;
-            }
-            if c.is_ascii_alphabetic() {
-                return false;
-            }
-        }
-    }
-    false
 }
 
 pub fn plain_text(spans: &[RichSpan]) -> String {
@@ -111,6 +111,25 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
             }
         }
 
+        // Preserve legacy Sifr combined emphasis: _*text*_ and *_text_*.
+        if i + 1 < n && ((chars[i] == '_' && chars[i + 1] == '*')
+            || (chars[i] == '*' && chars[i + 1] == '_'))
+        {
+            let a = chars[i + 1];
+            let b = chars[i];
+            if let Some(end) = (i + 2..n.saturating_sub(1)).find(|&j| chars[j] == a && chars[j + 1] == b) {
+                if end > i + 2 {
+                    flush(&mut buf, &mut spans);
+                    let mut span = RichSpan::plain(chars[i + 2..end].iter().collect::<String>());
+                    span.bold = true;
+                    span.italic = true;
+                    spans.push(span);
+                    i = end + 2;
+                    continue;
+                }
+            }
+        }
+
         // Bold+Italic: ***text*** or ___text___
         if i + 2 < n
             && ((chars[i] == '*' && chars[i + 1] == '*' && chars[i + 2] == '*')
@@ -161,7 +180,7 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
             }
         }
 
-        // Italic: *text* or _text_
+        // Legacy Sifr bold: *text*; italic: _text_.
         if (chars[i] == '*' || chars[i] == '_') && i + 1 < n && !chars[i + 1].is_whitespace() {
             let mark = chars[i];
             if mark == '_' && i > 0 && !chars[i - 1].is_whitespace() && !matches!(chars[i - 1], '(' | '[' | '"' | '،') {
@@ -175,8 +194,8 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
                     let inner: String = chars[i + 1..i + 1 + end].iter().collect();
                     spans.push(RichSpan {
                         text: inner,
-                        bold: false,
-                        italic: true,
+                        bold: mark == '*',
+                        italic: mark == '_',
                         strikethrough: false,
                         code: false,
                         link: None,
@@ -221,7 +240,7 @@ pub fn parse_ordered_list_item(line: &str) -> Option<(usize, &str)> {
 
 pub fn parse_table_row(line: &str) -> Option<Vec<Vec<RichSpan>>> {
     let trimmed = line.trim();
-    if !trimmed.starts_with('|') || !trimmed.ends_with('|') {
+    if trimmed.len() < 2 || !trimmed.starts_with('|') || !trimmed.ends_with('|') {
         return None;
     }
     let inner = &trimmed[1..trimmed.len() - 1];
@@ -238,7 +257,7 @@ pub fn parse_table_row(line: &str) -> Option<Vec<Vec<RichSpan>>> {
 
 pub fn is_table_separator(line: &str) -> bool {
     let trimmed = line.trim();
-    if !trimmed.starts_with('|') {
+    if trimmed.len() < 2 || !trimmed.starts_with('|') || !trimmed.ends_with('|') {
         return false;
     }
     trimmed[1..trimmed.len() - 1]

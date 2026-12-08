@@ -76,7 +76,7 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     for (i, (title, cblocks)) in chapters.iter().enumerate() {
         let fname = format!("chapter_{}.xhtml", i + 1);
         let id = format!("ch{}", i + 1);
-        let body = blocks_to_html_body(cblocks, doc.theme.dir.as_deref());
+        let body = blocks_to_html_body(cblocks, &doc.monsters, doc.theme.dir.as_deref());
         let xhtml = format!(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\"/>\n<title>{}</title>\n<link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/>\n</head>\n<body>\n<section class=\"book-page\">\n{body}</section>\n</body>\n</html>\n",
             esc_xml(title)

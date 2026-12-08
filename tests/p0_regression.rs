@@ -1,0 +1,132 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use sifr::parser::{detect_rtl, load_document, parse_inline_spans, plain_text, Block, RichSpan};
+use sifr::plugin::PluginRegistry;
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "sifr-p0-{}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn write(&self, name: &str, content: &str) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, content).unwrap();
+        path
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn rtl(text: &str, forced: Option<&str>) -> bool {
+    detect_rtl(&[RichSpan::plain(text)], forced)
+}
+
+#[test]
+fn unicode_first_strong_and_explicit_direction() {
+    for text in ["123 العربية", "١٢٣ English", "؟ English", "é العربية", "漢字 العربية", "עברית English", "English العربية"] {
+        let expected = text == "123 العربية" || text == "עברית English";
+        assert_eq!(rtl(text, None), expected, "{text}");
+    }
+    assert!(rtl("English", Some("RTL")));
+    assert!(!rtl("العربية", Some("LTR")));
+    assert!(rtl("123 العربية", Some("auto")));
+    assert!(!rtl("١٢٣", None));
+    assert!(detect_rtl(&[RichSpan::plain("123 "), RichSpan::plain("العربية")], None));
+}
+
+#[test]
+fn legacy_and_double_marker_emphasis() {
+    for (input, bold, italic) in [
+        ("*strong*", true, false), ("**strong**", true, false),
+        ("_strong_", false, true), ("_*strong*_", true, true),
+    ] {
+        let spans = parse_inline_spans(input);
+        assert_eq!(plain_text(&spans), "strong");
+        assert_eq!((spans[0].bold, spans[0].italic), (bold, italic));
+    }
+}
+
+#[test]
+fn load_includes_data_and_lorem_through_shared_parser() {
+    let f = Fixture::new();
+    f.write("chapter.sifr", "## الفصل\n\n@lorem(5, ar)\n");
+    f.write("theme.toml", "page_size = \"a5\"\nmargin = 30.0\n");
+    f.write("monsters.toml", "[monsters.dragon]\nname = \"تنين\"\nkind = \"Dragon\"\nac = 19\nhp = 256\nstats = \"STR 27\"\naction = \"Fire\"\n");
+    let entry = f.write("book.sifr", "@theme(theme.toml)\n@data(monsters.toml)\n# Book\n@include(chapter.sifr)\n@StatBlock(id=\"dragon\")\n");
+    let doc = load_document(&entry, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.title, "Book");
+    assert_eq!(doc.theme.page_size, "a5");
+    assert_eq!(doc.watched_files.len(), 4);
+    assert_eq!(doc.monsters["dragon"].hp, 256);
+    assert!(doc.blocks.iter().any(|b| matches!(b, Block::StatBlock { id } if id == "dragon")));
+    assert!(doc.blocks.iter().any(|b| matches!(b, Block::Paragraph(s) if plain_text(s).split_whitespace().count() == 5)));
+}
+
+#[test]
+fn circular_include_and_missing_statblock_fail() {
+    let f = Fixture::new();
+    let a = f.write("a.sifr", "@include(b.sifr)\n");
+    f.write("b.sifr", "@include(a.sifr)\n");
+    assert!(load_document(&a, &PluginRegistry::new()).is_err());
+    let missing = f.write("missing.sifr", "@StatBlock(id=\"missing\")\n");
+    assert!(load_document(&missing, &PluginRegistry::new()).is_err());
+    let invalid = f.write("invalid.sifr", "@page[margin = 500]\nHello\n");
+    assert!(load_document(&invalid, &PluginRegistry::new()).is_err());
+}
+
+fn compile(input: &Path, format: &str, output: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_sifr"))
+        .args(["compile"]).arg(input).args(["-f", format, "-o"]).arg(output)
+        .output().unwrap()
+}
+
+#[test]
+fn four_cli_outputs_and_html_direction() {
+    let f = Fixture::new();
+    let input = f.write("book.sifr", "# Sifr\n\n١٢٣ English & test\n\nمرحبا Rust 123\n");
+    for (format, magic) in [("pdf", &b"%PDF-"[..]), ("png", &b"\x89PNG\r\n\x1a\n"[..]), ("epub", &b"PK"[..]), ("html", &b"<!DOCTYPE html>"[..])] {
+        let target = f.0.join(format!("book.{format}"));
+        let result = compile(&input, format, &target);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        let bytes = fs::read(&target).unwrap();
+        assert!(bytes.starts_with(magic), "Invalid {format} header");
+        if format == "html" {
+            let text = String::from_utf8(bytes).unwrap();
+            assert!(text.contains("dir=\"ltr\">١٢٣ English &amp; test"));
+            assert!(text.contains("dir=\"rtl\">مرحبا Rust 123"));
+        } else if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(&target).unwrap()).unwrap();
+            assert!(zip.by_name("META-INF/container.xml").is_ok());
+            assert!(zip.by_name("OEBPS/content.opf").is_ok());
+            assert!(zip.by_name("OEBPS/nav.xhtml").is_ok());
+        }
+    }
+}
+
+#[test]
+fn paged_export_rejects_unsupported_content() {
+    let f = Fixture::new();
+    let input = f.write("book.sifr", "# Example\n\n![Missing](missing.png)\n");
+    let output = f.0.join("book.pdf");
+    let result = compile(&input, "pdf", &output);
+    assert!(!result.status.success());
+    assert!(!output.exists());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("not supported"));
+}

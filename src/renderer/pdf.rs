@@ -10,7 +10,7 @@ use krilla::page::PageSettings;
 use krilla::paint::Fill;
 use krilla::text::{Font as PdfFont, GlyphId, KrillaGlyph};
 use krilla::Document;
-use crate::layout::{DrawCmd, PositionedGlyph, measure_rich_width, span_attrs};
+use crate::layout::{DrawCmd, PositionedGlyph, measure_rich_width, span_attrs, directional_spans};
 use crate::parser::LoadedDoc;
 use super::Renderer;
 
@@ -102,6 +102,8 @@ fn export_pdf(
                     }
                 }
                 DrawCmd::RichLine { spans, x_start, x_end, y, font_size, line_height, color, rtl } => {
+                    let directed = directional_spans(spans, *rtl);
+                    let spans = &directed;
                     let line_w = measure_rich_width(font_system, spans, *font_size, *line_height, font_family);
                     let draw_x = if *rtl { x_end - line_w } else { *x_start };
                     let mut buf = Buffer::new(font_system, Metrics::new(*font_size, *line_height));

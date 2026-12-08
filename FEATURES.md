@@ -1,6 +1,14 @@
 # Sifr — Feature Tracking
 
-> آخر تحديث: 2026-12-08 | الإصدار الحالي: 0.4.0-dev
+> آخر تحديث: 2026-12-08 | الإصدار في Cargo: 0.3.0 | العمل نحو 0.4.0
+
+## P0 stabilization (pending CI)
+
+- CLI delegates to the shared library parser, layout and renderers.
+- Unicode first-strong direction replaces script-range heuristics.
+- Regression tests cover mixed direction, includes, data, legacy formatting and four exports.
+- Unsupported paged blocks fail explicitly rather than being silently omitted. Images in EPUB remain unsupported.
+- Build and visual verification are required before marking this phase complete.
 
 ## 🟢 تم إنجازه (v0.3)
 

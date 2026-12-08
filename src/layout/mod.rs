@@ -1,5 +1,5 @@
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, Weight};
-use crate::parser::{Block, LoadedDoc, RichSpan};
+use crate::parser::{Block, LoadedDoc, RichSpan, detect_rtl, first_strong_direction};
 
 pub struct CircleObstacle {
     pub cx: f32,
@@ -24,7 +24,7 @@ impl CircleObstacle {
         } else if space_left >= 80.0 {
             (margin, (self.cx - dx).min(page_w - margin))
         } else {
-            (margin, page_w - margin)
+            (margin, margin)
         }
     }
 }
@@ -97,6 +97,23 @@ struct RichToken {
     parts: Vec<RichSpan>,
 }
 
+fn same_style(a: &RichSpan, b: &RichSpan) -> bool {
+    a.bold == b.bold && a.italic == b.italic && a.strikethrough == b.strikethrough
+        && a.code == b.code && a.link == b.link
+}
+
+/// Set the base direction of each independently shaped line, including
+/// continuation lines whose first strong character differs from the paragraph.
+pub(crate) fn directional_spans(spans: &[RichSpan], rtl: bool) -> Vec<RichSpan> {
+    if first_strong_direction(spans) == Some(rtl) {
+        return spans.to_vec();
+    }
+    let mut directed = Vec::with_capacity(spans.len() + 1);
+    directed.push(RichSpan::plain(if rtl { "\u{200f}" } else { "\u{200e}" }));
+    directed.extend_from_slice(spans);
+    directed
+}
+
 fn spans_to_tokens(spans: &[RichSpan]) -> Vec<RichToken> {
     let mut tokens = Vec::new();
     let mut current: Vec<RichSpan> = Vec::new();
@@ -107,13 +124,13 @@ fn spans_to_tokens(spans: &[RichSpan]) -> Vec<RichToken> {
                     tokens.push(RichToken { parts: std::mem::take(&mut current) });
                 }
             } else if let Some(last) = current.last_mut() {
-                if last.bold == sp.bold && last.italic == sp.italic {
+                if same_style(last, sp) {
                     last.text.push(ch);
                 } else {
-                    current.push(RichSpan { text: ch.to_string(), bold: sp.bold, italic: sp.italic, strikethrough: false, code: false, link: None });
+                    current.push(RichSpan { text: ch.to_string(), ..sp.clone() });
                 }
             } else {
-                current.push(RichSpan { text: ch.to_string(), bold: sp.bold, italic: sp.italic, strikethrough: false, code: false, link: None });
+                current.push(RichSpan { text: ch.to_string(), ..sp.clone() });
             }
         }
     }
@@ -128,7 +145,7 @@ fn tokens_to_line_spans(tokens: &[RichToken]) -> Vec<RichSpan> {
     for (idx, tok) in tokens.iter().enumerate() {
         if idx > 0 {
             if let Some(last) = out.last_mut() {
-                if !last.bold && !last.italic {
+                if same_style(last, &RichSpan::plain("")) {
                     last.text.push(' ');
                 } else {
                     out.push(RichSpan { text: " ".to_string(), bold: false, italic: false, strikethrough: false, code: false, link: None });
@@ -137,7 +154,7 @@ fn tokens_to_line_spans(tokens: &[RichToken]) -> Vec<RichSpan> {
         }
         for part in &tok.parts {
             if let Some(last) = out.last_mut() {
-                if last.bold == part.bold && last.italic == part.italic {
+                if same_style(last, part) {
                     last.text.push_str(&part.text);
                     continue;
                 }
@@ -195,11 +212,16 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Vec<Vec<Dr
                 x_start = x_start.max(s + left_pad);
                 x_end = x_end.min(e - right_pad);
             }
-            let avail_w = (x_end - x_start).max(60.0);
+            let avail_w = x_end - x_start;
+            if avail_w < 20.0 && !obstacles.is_empty() {
+                *cursor_y += lh;
+                continue;
+            }
             let mut end = idx + 1;
             while end <= tokens.len() {
                 let candidate = tokens_to_line_spans(&tokens[idx..end]);
-                let w = measure_rich_width(font_system, &candidate, fsize, lh, font_family);
+                let directed = directional_spans(&candidate, rtl);
+                let w = measure_rich_width(font_system, &directed, fsize, lh, font_family);
                 if w > avail_w && end > idx + 1 {
                     end -= 1;
                     break;
@@ -303,6 +325,40 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Vec<Vec<Dr
                 let actual_cy = if *cy < 0.0 { cursor_y + *r + 10.0 } else { *cy };
                 cmds.push(DrawCmd::Circle { cx: *cx, cy: actual_cy, r: *r, color: theme.shape_color });
                 obstacles.push(CircleObstacle { cx: *cx, cy: actual_cy, r: *r, padding: *pad });
+            }
+            Block::StatBlock { id } => {
+                if let Some(m) = doc.monsters.get(id) {
+                    for obs in &obstacles {
+                        if cursor_y < obs.cy + obs.r + obs.padding {
+                            cursor_y = obs.cy + obs.r + obs.padding + 16.0;
+                        }
+                    }
+                    let card_h = 152.0;
+                    if cursor_y + card_h > max_y {
+                        push_new_page(&mut pages, &mut cmds, &mut cursor_y, &mut obstacles);
+                    }
+                    let card_x = theme.margin;
+                    let card_w = page_w - 2.0 * theme.margin;
+                    let pad = 14.0;
+                    cmds.push(DrawCmd::Rect { x: card_x, y: cursor_y, w: card_w, h: card_h, color: theme.card_bg });
+                    cmds.push(DrawCmd::Rect { x: card_x, y: cursor_y, w: card_w, h: 3.5, color: theme.accent_color });
+                    cmds.push(DrawCmd::Rect { x: card_x, y: cursor_y + card_h - 3.5, w: card_w, h: 3.5, color: theme.accent_color });
+                    let mut cy = cursor_y + 14.0;
+                    let rows = [
+                        (m.name.clone(), true, false, theme.font_size + 4.0, theme.accent_color),
+                        (m.kind.clone(), false, true, theme.font_size - 1.5, theme.text_color),
+                        (format!("AC: {}   |   HP: {}", m.ac, m.hp), true, false, theme.font_size - 0.5, theme.accent_color),
+                        (m.stats.clone(), false, false, theme.font_size - 2.0, theme.text_color),
+                        (m.action.clone(), false, false, theme.font_size - 1.0, theme.text_color),
+                    ];
+                    for (txt, bold, italic, sz, col) in rows {
+                        let sp = vec![RichSpan { text: txt, bold, italic, ..RichSpan::plain("") }];
+                        let rtl = detect_rtl(&sp, theme.dir.as_deref());
+                        cmds.push(DrawCmd::RichLine { spans: sp, x_start: card_x + pad, x_end: card_x + card_w - pad, y: cy, font_size: sz, line_height: theme.line_height, color: col, rtl });
+                        cy += 24.0;
+                    }
+                    cursor_y += card_h + 18.0;
+                }
             }
             Block::Image { path: _, alt: _, width: _, caption: _ } => {
                 // TODO: Implement image rendering
