@@ -2,11 +2,14 @@ CHANGELOG.md
 FEATURES.md
 LICENSE
 README.md
+docs/architecture.md
 docs/components.md
 docs/docx.md
+docs/effects.md
 docs/interactive.md
 docs/publishing.md
 docs/release.md
+docs/studio.md
 docs/syntax.md
 docs/theme.md
 example/book-apparatus.sifr
@@ -15,6 +18,8 @@ example/columns.sifr
 example/components.sifr
 example/components.toml
 example/editable.sifr
+example/effects.sifr
+example/effects.toml
 example/floats-grid.sifr
 example/interactive.sifr
 example/markdown.sifr

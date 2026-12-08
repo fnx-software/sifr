@@ -16,6 +16,7 @@ use krilla::Document;
 use crate::layout::{DrawCmd, PositionedGlyph, prepare_line};
 use crate::parser::LoadedDoc;
 use super::Renderer;
+use super::shadows;
 
 pub struct PdfRenderer;
 
@@ -122,6 +123,19 @@ fn positioned_advance(glyph: &PositionedGlyph, next: Option<&PositionedGlyph>) -
     next.map_or(glyph.w, |next| next.x - glyph.x) / glyph.font_size
 }
 
+fn draw_shadow(surface: &mut krilla::surface::Surface<'_>, shadow: shadows::ShadowImage) -> Result<(), String> {
+    use krilla::geom::{Size, Transform};
+    let png = shadow.pixmap.encode_png().map_err(|e| format!("Cannot encode PDF shadow: {e}"))?;
+    let image = krilla::image::Image::from_png(png.into(), true)?;
+    let size = Size::from_wh(shadow.pixmap.width() as f32 / shadows::SCALE,
+        shadow.pixmap.height() as f32 / shadows::SCALE).ok_or("Invalid PDF shadow size")?;
+    surface.push_transform(&Transform::from_translate(shadow.x as f32 / shadows::SCALE,
+        shadow.y as f32 / shadows::SCALE));
+    surface.draw_image(image, size);
+    surface.pop();
+    Ok(())
+}
+
 fn draw_mark(surface: &mut krilla::surface::Surface<'_>, x: f32, y: f32, w: f32, h: f32) {
     let mut path = PdfPathBuilder::new();
     path.move_to(x, y);
@@ -154,6 +168,11 @@ pub(crate) fn render_document(
     pages: &[Vec<DrawCmd>],
     font_system: &mut FontSystem,
 ) -> Result<Vec<u8>, String> {
+    doc.theme.effects.validate()?;
+    let mut shadow_text = doc.theme.effects.text_shadow.filter(|s| s.visible()).map(|_| (
+        Buffer::new(font_system, Metrics::new(12.0 * shadows::SCALE, 18.0 * shadows::SCALE)),
+        cosmic_text::SwashCache::new(),
+    ));
     let mut fonts = HashMap::new();
     let pdf_font_cache = &mut fonts;
     let (page_w, page_h) = doc.theme.page_dimensions();
@@ -274,6 +293,11 @@ pub(crate) fn render_document(
                     surface.draw_image(image, size);
                     surface.pop();
                 }
+                DrawCmd::BoxShadow { x, y, w, h } => {
+                    if let Some(image) = shadows::box_shadow(&doc.theme, *x, *y, *w, *h)? {
+                        draw_shadow(&mut surface, image)?;
+                    }
+                }
                 DrawCmd::Rect { x, y, w, h, color } => {
                     let mut pb = PdfPathBuilder::new();
                     pb.move_to(*x, *y);
@@ -310,6 +334,11 @@ pub(crate) fn render_document(
                     }
                 }
                 DrawCmd::RichLine { spans, x_start, x_end, y, font_size, line_height, color, rtl } => {
+                    if let Some((buffer, cache)) = &mut shadow_text {
+                        if let Some(image) = shadows::text_shadow(cmd, &doc.theme, buffer, font_system, cache)? {
+                            draw_shadow(&mut surface, image)?;
+                        }
+                    }
                     prepare_line(&mut buf, font_system, spans, *font_size, *line_height, font_family, *rtl);
                     let (line_text_owned, mut positioned): (String, Vec<PositionedGlyph>) = {
                         let mut b = buf.borrow_with(font_system);

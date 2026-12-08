@@ -14,7 +14,7 @@ Status: **1.0.0-rc.1 — release candidate**, not a stable tag. The candidate sc
 
 ## Stable release blockers / deferred scope
 
-Do not label the current branch 1.0.0 stable until the acceptance gates are reviewed. In particular, actual user workloads and Arabic PDF text extraction need validation. Complex Arabic combining marks can duplicate in extracted text; representative visual parity alone does not establish correct searchable/copyable Unicode. Full PDF/X, ICC output intent and CMYK are not implemented. RGB proof PDF is the supported print format. Page-bottom footnotes, full column balancing, locale-aware indexing, advanced Unicode line breaks/hyphenation, explicit OpenType controls, arbitrary contours, nested grid/components, full Handlebars, general scripting, additional LaTeX/slides exporters and Flutter GUI remain outside the candidate's verified scope. Endnotes are supported but are not foot-of-page notes. Word export is editable/reflowable rather than print-identical.
+Do not label the current branch 1.0.0 stable until the acceptance gates are reviewed. In particular, actual user workloads and Arabic PDF text extraction need validation. Complex Arabic combining marks can duplicate in extracted text; representative visual parity alone does not establish correct searchable/copyable Unicode. Full PDF/X, ICC output intent and CMYK are not implemented. RGB proof PDF is the supported print format. Page-bottom footnotes, full column balancing, locale-aware indexing, advanced Unicode line breaks/hyphenation, explicit OpenType controls, arbitrary contours, nested grid/components, full Handlebars, general scripting, additional LaTeX/slides exporters and Tauri Studio remain outside the candidate's verified scope. Endnotes are supported but are not foot-of-page notes. Word export is editable/reflowable rather than print-identical.
 
 ## Use
 
@@ -41,3 +41,6 @@ Release archive packaging uses `scripts/release-files.txt` as an explicit source
 
 
 PDF search/copy follow-up: embedded simple ASCII words within RTL lines are serialized in logical order at their original shaped positions. The independent Poppler raw-text smoke checks this regression; this does not solve general Arabic cluster mappings, all Unicode scripts, or tagged PDF reading order. Representative raster/text parity is still required.
+
+
+Document effects are opt-in. New feature work remains on a separate branch until the candidate's regression checks pass. Shadow-enabled RGB proof output is not PDF/X or an ICC/CMYK implementation. Studio is a separate Tauri application and is not a stable CLI release requirement.

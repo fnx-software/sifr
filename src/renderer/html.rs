@@ -431,7 +431,18 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
 pub(crate) fn render_document(doc: &LoadedDoc) -> Result<String, String> {
     validate_semantic_blocks(&doc.blocks, true)?;
     let rtl = doc_is_rtl(doc);
-    let css = build_theme_css(&doc.theme, rtl);
+    doc.theme.effects.validate()?;
+    let mut css = build_theme_css(&doc.theme, rtl);
+    // HTML-only effects: semantic EPUB remains compatible with readers
+    // that ignore or reject transparency/shadow CSS.
+    let css_shadow = |s: crate::theme::Shadow| format!("{}pt {}pt {}pt rgba({},{},{},{})",
+        s.offset_x, s.offset_y, s.blur, s.color[0], s.color[1], s.color[2], s.opacity);
+    if let Some(shadow) = doc.theme.effects.text_shadow.filter(crate::theme::Shadow::visible) {
+        css.push_str(&format!(".book-page {{ text-shadow: {}; }}\n", css_shadow(shadow)));
+    }
+    if let Some(shadow) = doc.theme.effects.box_shadow.filter(crate::theme::Shadow::visible) {
+        css.push_str(&format!(".sifr-grid-cell, .sifr-positioned, .stat-block {{ box-shadow: {}; }}\n", css_shadow(shadow)));
+    }
     use base64::Engine;
     let mut blocks = doc.blocks.clone();
     for block in &mut blocks {

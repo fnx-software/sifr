@@ -16,7 +16,7 @@
 | Exclusive staged output, source protection | Verified at 970c6ac |
 | RC check command and cross-platform packaging | Added; latest CI pending |
 | PDF/X, CMYK, ICC, advanced typography, full grid and column balancing | Not implemented / incomplete |
-| LaTeX, slides, Flutter GUI, arbitrary runtime | Deferred |
+| LaTeX, slides, Tauri Studio, arbitrary runtime | Deferred |
 
 See docs/release.md for explicit stable release gates. No stable version/tag has been published.
 
@@ -124,7 +124,7 @@ See docs/release.md for explicit stable release gates. No stable version/tag has
 - [ ] Reveal.js slides
 
 ### واجهة رسومية
-- [ ] Flutter GUI (theme editor بالماوس)
+- [ ] Tauri Studio (theme editor بالماوس)
 - [ ] Live preview
 - [ ] Drag & drop images
 
@@ -254,3 +254,11 @@ See docs/release.md for explicit stable release gates. No stable version/tag has
 - [~] PDF mixed-direction text extraction: conservative restoration of embedded simple LTR word order, independent Poppler raw-text smoke (CI pending). General cluster mapping remains a separate gate.
 
 - [~] DOCX logical alignment and independent table direction; reproduced left-aligned Arabic in supplied DOCX, locally confirmed `start` correction, independent LibreOffice geometry regression added (CI pending).
+
+
+## Next document-design increment
+
+- [~] Theme-driven soft text and box shadows, shared paged mask renderer and native HTML CSS. EPUB/DOCX intentionally omit decorative shadows. CI pending.
+- [ ] Reusable paragraph/character/object styles and frame geometry improvements before new effects.
+- [ ] Rust + Tauri Studio: open/save, editor, inspector, exact paged preview, export. Separate app, no new engine.
+- [ ] Inner shadows, glows, gradients and additional effects only after real publication validation.

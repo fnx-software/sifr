@@ -74,6 +74,13 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         });
     }
 
+    pub(super) fn draw_card(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        if self.theme.effects.box_shadow.is_some_and(|shadow| shadow.visible()) {
+            self.commands.push(DrawCmd::BoxShadow { x, y, w, h });
+        }
+        self.commands.push(DrawCmd::Rect { x, y, w, h, color: self.theme.card_bg });
+    }
+
     pub(super) fn reading_order_rtl(&self) -> bool { self.column_rtl }
 
     pub(super) fn column_width(&self) -> f32 {
@@ -416,7 +423,8 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         let top = self.y;
         let (left, right) = self.column_bounds();
         let (start, end) = (left + pad, right - pad);
-        for (y, h, color) in [(top, card_height, theme.card_bg), (top, 3.5, theme.accent_color),
+        self.draw_card(left, top, width, card_height);
+        for (y, h, color) in [(top, 3.5, theme.accent_color),
             (top + card_height - 3.5, 3.5, theme.accent_color)] {
             self.commands.push(DrawCmd::Rect { x: left, y, w: width, h, color });
         }

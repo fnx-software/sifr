@@ -39,3 +39,6 @@ Page size: a4, a5, b5, letter. Distances are points, colors are RGB triplets. Di
 
 
 `crop_marks = true` reserves 18pt of physical media outside bleed and adds RGB crop marks in PDF; trim geometry and all other export formats are unchanged.
+
+
+See [effects](effects.md) for optional `[effects.text_shadow]` and `[effects.box_shadow]` tables. Effects are paint-only; no layout space is reserved and shadows clip at trim in paged output.

@@ -227,8 +227,7 @@ impl PageFlow<'_, '_> {
         }
         // Explicit overlays do not reserve normal-flow space.
         let old_y = self.y;
-        self.commands.push(DrawCmd::Rect { x: spec.x, y: spec.y, w: spec.width,
-            h: spec.height, color: self.theme.card_bg });
+        self.draw_card(spec.x, spec.y, spec.width, spec.height);
         self.y = spec.y + PAD;
         for line in lines {
             self.emit(line, spec.x + PAD, spec.x + spec.width - PAD, style);
@@ -358,9 +357,7 @@ impl PageFlow<'_, '_> {
             for (i, (style, lines)) in row.into_iter().enumerate() {
                 let index = if rtl { columns - 1 - i } else { i };
                 let x = left + index as f32 * (cell_width + grid.gap);
-                self.commands.push(DrawCmd::Rect {
-                    x, y: top, w: cell_width, h: row_height, color: self.theme.card_bg,
-                });
+                self.draw_card(x, top, cell_width, row_height);
                 self.commands.push(DrawCmd::Rect {
                     x, y: top, w: cell_width, h: 1.5, color: self.theme.accent_color,
                 });

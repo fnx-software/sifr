@@ -1,0 +1,19 @@
+font_family = "Arial"
+page_size = "a4"
+dir = "rtl"
+paragraph_dir = "auto"
+margin = 48.0
+
+[effects.text_shadow]
+offset_x = 1.5
+offset_y = 2.0
+blur = 2.0
+color = [65, 35, 165]
+opacity = 0.55
+
+[effects.box_shadow]
+offset_x = 5.0
+offset_y = 6.0
+blur = 5.0
+color = [0, 100, 200]
+opacity = 0.5

@@ -1,4 +1,6 @@
 use serde::Deserialize;
+mod effects;
+pub use effects::{Effects, Shadow};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,6 +41,7 @@ pub struct Theme {
     pub accent_color: [u8; 3],
     pub card_bg: [u8; 3],
     pub shape_color: [u8; 3],
+    pub effects: Effects,
     pub margin: f32,
     pub columns: u8,
     pub column_gap: f32,
@@ -70,6 +73,7 @@ impl Default for Theme {
             accent_color: [146, 38, 16],
             card_bg: [247, 240, 224],
             shape_color: [180, 75, 45],
+            effects: Effects::default(),
             margin: 48.0,
             columns: 1,
             column_gap: 18.0,
@@ -88,6 +92,7 @@ impl Default for Theme {
 
 impl Theme {
     pub fn validate(&self) -> Result<(), String> {
+        self.effects.validate()?;
         if self.page_size.eq_ignore_ascii_case("custom") {
             let (Some(w), Some(h)) = (self.page_width, self.page_height) else {
                 return Err("Custom page size requires page_width and page_height in points".into());

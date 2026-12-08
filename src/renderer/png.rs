@@ -4,6 +4,7 @@ use cosmic_text::{Buffer, Color as CosmicColor, FontSystem, Metrics, SwashCache}
 use tiny_skia::{Color as SkiaColor, FillRule, Paint, PathBuilder as SkiaPathBuilder, Pixmap, Rect, Transform};
 use crate::layout::{DrawCmd, prepare_line};
 use crate::parser::LoadedDoc;
+use super::shadows;
 
 pub struct PngRenderer;
 
@@ -26,7 +27,8 @@ fn export_pngs(
     font_system: &mut FontSystem,
     swash_cache: &mut SwashCache,
 ) -> Result<(), String> {
-    let scale = 3.0_f32;
+    doc.theme.effects.validate()?;
+    let scale = shadows::SCALE;
     let (page_w, page_h) = doc.theme.page_dimensions();
     let font_family = doc.theme.font_family.as_deref();
     let mut buf_hi = Buffer::new(font_system, Metrics::new(12.0 * scale, 18.0 * scale));
@@ -74,6 +76,11 @@ fn export_pngs(
                     paint.quality = tiny_skia::FilterQuality::Bilinear;
                     pixmap.draw_pixmap(0, 0, image.as_ref(), &paint, transform, None);
                 }
+                DrawCmd::BoxShadow { x, y, w, h } => {
+                    if let Some(image) = shadows::box_shadow(&doc.theme, *x, *y, *w, *h)? {
+                        pixmap.draw_pixmap(image.x, image.y, image.pixmap.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+                    }
+                }
                 DrawCmd::Rect { x, y, w, h, color } => {
                     let mut paint = Paint::default();
                     paint.set_color_rgba8(color[0], color[1], color[2], 255);
@@ -92,6 +99,9 @@ fn export_pngs(
                 DrawCmd::RichLine { spans, x_start, x_end, y, font_size, line_height, color, rtl } => {
                     let fs_hi = font_size * scale;
                     let lh_hi = line_height * scale;
+                    if let Some(image) = shadows::text_shadow(cmd, &doc.theme, &mut buf_hi, font_system, swash_cache)? {
+                        pixmap.draw_pixmap(image.x, image.y, image.pixmap.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+                    }
                     prepare_line(&mut buf_hi, font_system, spans, fs_hi, lh_hi, font_family, *rtl);
                     let mut b_hi = buf_hi.borrow_with(font_system);
                     let line_w_hi = b_hi.layout_runs().next().map(|run| run.line_w).unwrap_or(0.0);

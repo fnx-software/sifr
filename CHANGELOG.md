@@ -20,3 +20,5 @@ This candidate retains the existing declarative syntax. It is not a promise of c
 - Preserve logical order of simple ASCII words embedded in RTL PDF text while retaining shaped positions; add independent raw-text regression.
 
 - Correct Word-compatible logical paragraph alignment and table direction; independently verify rendered Arabic/English alignment.
+
+- Development follow-up: optional shared soft text/card shadows; adopt Rust + Tauri for Studio, retain one Rust document engine.
