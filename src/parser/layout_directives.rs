@@ -140,3 +140,73 @@ pub(super) fn parse_grid(raw: &str, lines: &[&str], index: &mut usize) -> Result
     }
     Err("Unclosed grid; expected @endgrid".into())
 }
+
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlaceSpec {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub spans: Vec<RichSpan>,
+}
+
+impl PlaceSpec {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if ![self.x, self.y, self.width, self.height].iter().all(|n| n.is_finite())
+            || self.x < 0.0 || self.y < 0.0 || self.width < 32.0 || self.height < 20.0
+            || super::plain_text(&self.spans).trim().is_empty()
+        {
+            return Err("Invalid positioned text box".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SideNoteSpec {
+    pub side: FloatSide,
+    pub spans: Vec<RichSpan>,
+}
+
+impl SideNoteSpec {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if super::plain_text(&self.spans).trim().is_empty() {
+            return Err("Empty side note".into());
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn parse_place(raw: &str) -> Result<Block, String> {
+    let mut spec = PlaceSpec { x: 0.0, y: 0.0, width: 120.0, height: 70.0, spans: Vec::new() };
+    for (key, value) in settings(raw)? {
+        match key {
+            "x" => spec.x = value.parse().map_err(|_| "Invalid place x")?,
+            "y" => spec.y = value.parse().map_err(|_| "Invalid place y")?,
+            "width" => spec.width = value.parse().map_err(|_| "Invalid place width")?,
+            "height" => spec.height = value.parse().map_err(|_| "Invalid place height")?,
+            "text" => spec.spans = parse_inline_spans(value),
+            _ => return Err(format!("Unknown place setting: {key}")),
+        }
+    }
+    spec.validate()?;
+    Ok(Block::Place(spec))
+}
+
+pub(super) fn parse_sidenote(raw: &str) -> Result<Block, String> {
+    let mut spec = SideNoteSpec { side: FloatSide::End, spans: Vec::new() };
+    for (key, value) in settings(raw)? {
+        match key {
+            "side" => spec.side = match value {
+                "start" => FloatSide::Start,
+                "end" => FloatSide::End,
+                _ => return Err("Side note side must be start or end".into()),
+            },
+            "text" => spec.spans = parse_inline_spans(value),
+            _ => return Err(format!("Unknown side note setting: {key}")),
+        }
+    }
+    spec.validate()?;
+    Ok(Block::SideNote(spec))
+}

@@ -28,6 +28,8 @@ pub struct Theme {
     pub font_family: Option<String>,
     pub page_size: String,
     pub dir: Option<String>,
+    pub paragraph_dir: Option<String>,
+    pub widow_control: bool,
     pub page_bg: [u8; 3],
     pub text_color: [u8; 3],
     pub accent_color: [u8; 3],
@@ -53,6 +55,8 @@ impl Default for Theme {
             font_family: Some("Arial".to_string()),
             page_size: "a4".to_string(),
             dir: None,
+            paragraph_dir: None,
+            widow_control: false,
             page_bg: [255, 255, 255],
             text_color: [30, 30, 34],
             accent_color: [146, 38, 16],
@@ -104,7 +108,7 @@ impl Theme {
                 return Err("Header/footer templates must be a single line of at most 512 bytes".into());
             }
         }
-        if let Some(dir) = self.dir.as_deref() {
+        for dir in [self.dir.as_deref(), self.paragraph_dir.as_deref()].into_iter().flatten() {
             if !["rtl", "ltr", "auto"].iter().any(|v| dir.eq_ignore_ascii_case(v)) {
                 return Err(format!("Invalid direction: {dir}"));
             }
@@ -113,6 +117,10 @@ impl Theme {
             return Err(format!("Invalid page size: {}", self.page_size));
         }
         Ok(())
+    }
+
+    pub fn text_direction(&self) -> Option<&str> {
+        self.paragraph_dir.as_deref().or(self.dir.as_deref())
     }
 
     pub fn page_dimensions(&self) -> (f32, f32) {

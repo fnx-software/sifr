@@ -1,0 +1,14 @@
+@page[margin=96,dir=rtl,paragraph_dir=auto,page_numbers=true,widow_control=true]
+# هوامش الكتاب
+
+@sidenote[side=start,text=ملاحظة أولى]
+@lorem(45, ar)
+
+@sidenote[side=end,text=ملاحظة ثانية]
+@lorem(45, ar)
+
+@pagebreak
+
+# صفحة تصميم
+
+@place[x=160,y=280,width=280,height=140,text=**صندوق في موضع محدد**]

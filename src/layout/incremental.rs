@@ -62,7 +62,7 @@ impl LayoutCache {
         // A stable font database is maintained by the calling watch process.
         let reusable = self.previous.as_ref().filter(|previous| {
             previous.title == doc.title && previous.theme == doc.theme && previous.monsters == doc.monsters
-                && (doc.theme.columns == 1 || previous.column_rtl == column_rtl)
+                && previous.column_rtl == column_rtl
         });
         let common = reusable.map_or(0, |previous| {
             previous.blocks.iter().zip(&doc.blocks)
@@ -328,6 +328,19 @@ mod tests {
         assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 60);
         doc.theme.dir = Some("rtl".into());
         assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
+    }
+
+    #[test]
+    fn margin_note_checkpoint_preserves_nonoverlap_after_edit() {
+        use crate::parser::{FloatSide, SideNoteSpec};
+        let mut fonts = FontSystem::new();
+        let mut cache = LayoutCache::default();
+        let note = |text| Block::SideNote(SideNoteSpec { side: FloatSide::End, spans: vec![RichSpan::plain(text)] });
+        let mut doc = document(vec![note("First"), note("Second"), paragraph("Body")]);
+        doc.theme.margin = 96.0;
+        assert_parity(&mut cache, &doc, &mut fonts);
+        doc.blocks[1] = note("Revised");
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 1);
     }
 
     #[test]

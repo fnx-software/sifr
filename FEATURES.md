@@ -74,8 +74,8 @@
 - [~] Grid: bounded equal-width rich-text card grids with wrapped cells and atomic rows; spans/nested blocks pending
 - [x] Multi-column text: 1–4 equal-width columns, reading order, repeated table headers and checkpoints (57 Rust tests pass on macOS/Linux)
 - [~] General floats: column-local start/end rectangle, circle and local raster image floats; arbitrary contours pending
-- [ ] Side notes / marginalia
-- [ ] Absolute positioning
+- [~] Side notes / marginalia: logical side, stacking, bounded text (CI pending)
+- [~] Absolute positioning: rich-text page overlay with strict bounds (CI pending)
 
 ### Typography
 - [ ] OpenType features (liga, kern, calt)
@@ -190,4 +190,5 @@
 - [ ] Cross-format visual regression and final release gate.
 
 - [x] v0.5 columns: 57 Rust tests passed on macOS and Linux CI, benchmark and representative PDF parity passed at ecdb67e.
-- [~] New column-local floats, rich-text card grids and mixed-language TOC alignment; pending CI and visual verification.
+- [~] New column-local floats, rich-text card grids and mixed-language TOC alignment; 62 tests pass on macOS/Linux; benchmark passed.
+- [~] Independent paragraph direction and opt-in widow control; page-coordinate text overlays and stacked marginal notes. CI and visual verification pending.

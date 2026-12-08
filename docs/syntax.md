@@ -37,3 +37,8 @@ The supported language is a Markdown subset, not a CommonMark implementation. In
 - `@float[shape=rect,side=start,width=100,height=120,pad=12]` creates a rectangular float relative to the current column. `side=end` places it at the opposite edge, `shape=circle` uses width as diameter (omit height).
 - `@float[image=picture.png,alt=Illustration,width=100,side=start]` creates an image float, preserving aspect ratio. Omit height. Local paths are tracked as watch dependencies.
 - `@grid[columns=2,gap=12]` begins a row-major grid. Each following `@cell TEXT` contains inline Markdown. Close with `@endgrid`. Rows stay atomic; partial rows are supported. Nested blocks, spans and arbitrary placement are not supported. Settings for these directives are single-line, comma-separated `key=value` pairs. Values must not contain commas.
+
+
+## Positioned text and side notes
+
+`@place[x=160,y=280,width=280,height=140,text=Caption]`: absolute text box, top-left origin in points; does not reserve flow space. `@sidenote[side=start,text=Note]`: margin note with automatic stacking and bounded geometry. Both accept inline Markdown; page references inside them are rejected. Semantic outputs render in-flow asides. Use single-line key/value settings without embedded commas.

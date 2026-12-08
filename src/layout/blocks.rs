@@ -2,7 +2,7 @@
 //! Keep table rows atomic and repeat the header on each continuation page.
 
 use std::collections::HashMap;
-use crate::parser::{detect_rtl, Block, GridSpec, RichSpan, TocEntry};
+use crate::parser::{detect_rtl, Block, FloatSide, GridSpec, PlaceSpec, RichSpan, SideNoteSpec, TocEntry};
 use super::flow::{LineStyle, PageFlow};
 use super::line_break::INITIAL_HINT;
 use super::text::spans_to_tokens;
@@ -108,7 +108,7 @@ impl PageFlow<'_, '_> {
                 ..span.clone()
             }).collect();
             let style = LineStyle { size, height, color: self.theme.text_color,
-                rtl: detect_rtl(&spans, self.theme.dir.as_deref()) };
+                rtl: detect_rtl(&spans, self.theme.text_direction()) };
             let tokens = spans_to_tokens(&spans);
             let mut lines = Vec::new();
             let mut index = 0;
@@ -168,7 +168,7 @@ impl PageFlow<'_, '_> {
         if width < 40.0 {
             return Err("Too many table columns for the page width".into());
         }
-        let rtl = detect_rtl(&headers.iter().flatten().cloned().collect::<Vec<_>>(), self.theme.dir.as_deref());
+        let rtl = detect_rtl(&headers.iter().flatten().cloned().collect::<Vec<_>>(), self.theme.text_direction());
         let header = self.measure_row(headers, width, true)?;
         let capacity = self.height - 2.0 * self.theme.margin;
         if header.height > capacity {
@@ -196,6 +196,79 @@ impl PageFlow<'_, '_> {
             }
         }
         self.y += 9.0;
+        Ok(())
+    }
+
+    fn box_lines(&mut self, spans: &[RichSpan], width: f32, style: LineStyle) -> Result<Vec<Vec<RichSpan>>, String> {
+        let tokens = spans_to_tokens(spans);
+        let mut lines = Vec::new();
+        let mut index = 0;
+        let mut hint = INITIAL_HINT;
+        while index < tokens.len() {
+            let (next, line) = self.fit(&tokens, index, width, style, hint)
+                .ok_or("Box contains an unbreakable word wider than its text area")?;
+            lines.push(line);
+            hint = next - index;
+            index = next;
+        }
+        Ok(lines)
+    }
+
+    pub(super) fn place_text(&mut self, spec: &PlaceSpec) -> Result<(), String> {
+        spec.validate()?;
+        if spec.x + spec.width > self.width || spec.y + spec.height > self.height {
+            return Err("Positioned text box exceeds the physical page bounds".into());
+        }
+        const PAD: f32 = 8.0;
+        let style = self.line_style(&spec.spans);
+        let lines = self.box_lines(&spec.spans, spec.width - 2.0 * PAD, style)?;
+        if lines.len() as f32 * style.height + 2.0 * PAD > spec.height {
+            return Err("Positioned text does not fit its box".into());
+        }
+        // Explicit overlays do not reserve normal-flow space.
+        let old_y = self.y;
+        self.commands.push(DrawCmd::Rect { x: spec.x, y: spec.y, w: spec.width,
+            h: spec.height, color: self.theme.card_bg });
+        self.y = spec.y + PAD;
+        for line in lines {
+            self.emit(line, spec.x + PAD, spec.x + spec.width - PAD, style);
+            self.y += style.height;
+        }
+        self.y = old_y;
+        Ok(())
+    }
+
+    pub(super) fn side_note(&mut self, spec: &SideNoteSpec) -> Result<(), String> {
+        spec.validate()?;
+        if self.theme.margin < 64.0 {
+            return Err("Side notes require a page margin of at least 64 points".into());
+        }
+        let side = usize::from(self.reading_order_rtl() == (spec.side == FloatSide::Start));
+        let size = (self.theme.font_size * 0.7).max(8.0);
+        let style = LineStyle { size, height: (size * 1.4).max(size + 2.0),
+            color: self.theme.accent_color, rtl: detect_rtl(&spec.spans, self.theme.text_direction()) };
+        let width = self.theme.margin - 16.0;
+        let lines = self.box_lines(&spec.spans, width, style)?;
+        let height = lines.len() as f32 * style.height;
+        if height > self.height - 2.0 * self.theme.margin {
+            return Err("Side note is taller than the available page area".into());
+        }
+        let mut top = self.y.max(self.note_bottom[side]);
+        // Notes remain on the current page; do not silently detach them
+        // from their source paragraph if the margin is full.
+        if top + height > self.bottom() {
+            return Err("Side note does not fit this page margin; move its directive earlier or add a page break".into());
+        }
+        top = top.max(self.theme.margin);
+        let left = if side == 0 { 8.0 } else { self.width - self.theme.margin + 8.0 };
+        let old_y = self.y;
+        self.y = top;
+        for line in lines {
+            self.emit(line, left, left + width, style);
+            self.y += style.height;
+        }
+        self.note_bottom[side] = self.y + 8.0;
+        self.y = old_y;
         Ok(())
     }
 
@@ -261,7 +334,7 @@ impl PageFlow<'_, '_> {
         self.clear_floats();
         let title_spans = vec![RichSpan::plain(title)];
         self.heading(2, &title_spans)?;
-        let rtl = detect_rtl(&title_spans, self.theme.dir.as_deref());
+        let rtl = detect_rtl(&title_spans, self.theme.text_direction());
         let number_style = LineStyle { size: self.theme.font_size, height: self.theme.line_height,
             color: self.theme.accent_color, rtl: false };
         for entry in entries {

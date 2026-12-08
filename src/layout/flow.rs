@@ -26,6 +26,7 @@ pub(super) struct FlowCheckpoint {
     command_count: usize,
     y: f32,
     column: u8,
+    note_bottom: [f32; 2],
 }
 
 pub(super) struct PageFlow<'a, 'f> {
@@ -42,6 +43,7 @@ pub(super) struct PageFlow<'a, 'f> {
     title: &'a str,
     column: u8,
     column_rtl: bool,
+    pub(super) note_bottom: [f32; 2],
 }
 
 impl<'a, 'f> PageFlow<'a, 'f> {
@@ -53,6 +55,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             commands: Vec::new(), y: theme.margin, obstacles: Vec::new(),
             anchor_pages: HashMap::new(), title: "", column: 0,
             column_rtl: theme.dir.as_deref().is_some_and(|d| d.eq_ignore_ascii_case("rtl")),
+            note_bottom: [theme.margin; 2],
         };
         flow.background();
         flow
@@ -161,6 +164,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     pub(super) fn next_page(&mut self) -> Result<(), String> {
         self.finish_page()?;
         self.column = 0;
+        self.note_bottom = [self.theme.margin; 2];
         self.y = self.theme.margin;
         self.obstacles.clear();
         self.background();
@@ -192,7 +196,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         LineStyle {
             size: self.theme.font_size, height: self.theme.line_height,
             color: self.theme.text_color,
-            rtl: detect_rtl(spans, self.theme.dir.as_deref()),
+            rtl: detect_rtl(spans, self.theme.text_direction()),
         }
     }
 
@@ -253,6 +257,21 @@ impl<'a, 'f> PageFlow<'a, 'f> {
                 self.y += style.height;
                 continue;
             };
+            // Keep the first or final two lines together when possible.
+            // Do not guess the next line width around an active float.
+            if self.theme.widow_control && next < tokens.len()
+                && self.y + 2.0 * style.height > self.bottom()
+                && 2.0 * style.height <= self.height - 2.0 * self.theme.margin
+                && self.obstacles.iter().all(|obstacle| obstacle.bottom() <= self.y)
+            {
+                let remaining_fits = self.fit(&tokens, next,
+                    self.column_width() - left_pad - right_pad, style, next - index)
+                    .is_some_and(|(end, _)| end == tokens.len());
+                if index == 0 || remaining_fits {
+                    self.advance_flow()?;
+                    continue;
+                }
+            }
             if index == 0 {
                 if let Some(marker) = marker {
                     let marker_style = LineStyle { color: self.theme.accent_color, ..style };
@@ -280,7 +299,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             _ => (0.5, 1.0, theme.accent_color),
         };
         let style = LineStyle { size: theme.font_size + size_delta, height: theme.line_height + height_delta,
-            color, rtl: detect_rtl(spans, theme.dir.as_deref()) };
+            color, rtl: detect_rtl(spans, theme.text_direction()) };
         self.ensure_room(style.height + 14.0)?;
         let bold: Vec<_> = spans.iter().map(|span| RichSpan { bold: true, ..span.clone() }).collect();
         let first_page = self.wrap(&bold, style, 0.0, 0.0, if level == 1 { 4.0 } else { 6.0 }, None)?;
@@ -374,7 +393,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         for (text, bold, italic, size, color) in fields {
             let spans = [RichSpan { bold, italic, ..RichSpan::plain(text) }];
             let style = LineStyle { size, height: theme.line_height.max(size + 2.0),
-                color, rtl: detect_rtl(&spans, theme.dir.as_deref()) };
+                color, rtl: detect_rtl(&spans, theme.text_direction()) };
             let tokens = spans_to_tokens(&spans);
             let mut i = 0;
             let mut hint = INITIAL_HINT;
@@ -439,6 +458,8 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         match block {
             Block::Float(spec) => self.place_float(spec)?,
             Block::Grid(spec) => self.grid(spec)?,
+            Block::Place(spec) => self.place_text(spec)?,
+            Block::SideNote(spec) => self.side_note(spec)?,
             Block::Toc { .. } => return Err("TOC requires pagination resolution".into()),
             Block::PageBreak => {
                 if self.commands.len() > 1 { self.next_page()?; }
@@ -485,6 +506,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             command_count: self.commands.len(),
             y: self.y,
             column: self.column,
+            note_bottom: self.note_bottom,
         })
     }
 
@@ -494,6 +516,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         self.commands = pages[checkpoint.finished_pages][..checkpoint.command_count].to_vec();
         self.y = checkpoint.y;
         self.column = checkpoint.column;
+        self.note_bottom = checkpoint.note_bottom;
         self.obstacles.clear();
     }
 

@@ -853,3 +853,83 @@ fn mixed_direction_toc_titles_share_logical_alignment() {
             if plain_text(spans) == title && (*x_end - (width - doc.theme.margin)).abs() < 0.1)));
     }
 }
+
+
+#[test]
+fn explicit_paragraph_direction_does_not_reverse_column_reading_order() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let p = f.write("direction.sifr", "@page[columns=2,dir=rtl,paragraph_dir=auto]\nArabic and English.\n\nمرحبا بالعالم.\n");
+    let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let (w, _) = doc.theme.page_dimensions();
+    let lines: Vec<_> = pages[0].iter().filter_map(|c| match c {
+        DrawCmd::RichLine { spans, rtl, x_start, .. } => Some((plain_text(spans), *rtl, *x_start)),
+        _ => None,
+    }).collect();
+    assert!(lines.iter().any(|(s, rtl, x)| s == "Arabic and English." && !rtl && *x > w/2.0));
+    assert!(lines.iter().any(|(s, rtl, x)| s == "مرحبا بالعالم." && *rtl && *x > w/2.0));
+}
+#[test]
+fn widow_control_avoids_single_trailing_line_when_space_allows() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let p = f.write("widow.sifr", "# Chapter\n");
+    let mut doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    doc.theme.page_size = "a5".into();
+    doc.theme.page_numbers = false;
+    doc.theme.font_size = 14.0;
+    doc.theme.line_height = 23.0;
+    doc.blocks.clear();
+    let mut fonts = FontSystem::new();
+    // Select a fixture by its real measured pagination, independent of fonts.
+    let mut found = false;
+    for words in 80..=700 {
+        doc.blocks = vec![Block::Paragraph(vec![sifr::parser::RichSpan::plain("word ".repeat(words))])];
+        let count = |pages: &[Vec<DrawCmd>]| pages.iter().map(|p| p.iter()
+            .filter(|c| matches!(c, DrawCmd::RichLine { .. })).count()).collect::<Vec<_>>();
+        let before = count(&layout_pages(&doc, &mut fonts).unwrap());
+        if before.len() == 2 && before[1] == 1 {
+            doc.theme.widow_control = true;
+            let after = count(&layout_pages(&doc, &mut fonts).unwrap());
+            assert_eq!(after.iter().sum::<usize>(), before.iter().sum::<usize>());
+            assert_eq!(after, vec![before[0]-1, 2]);
+            found = true;
+            break;
+        }
+    }
+    assert!(found, "No two-page widow fixture found");
+}
+#[test]
+fn positioned_boxes_and_sidenotes_validate_and_preserve_body_flow() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let p = f.write("boxes.sifr", "@page[margin=96,dir=rtl,paragraph_dir=auto]\n@place[x=20,y=650,width=120,height=70,text=Overlay]\n@sidenote[side=start,text=First note]\n@sidenote[side=start,text=Next note]\nBody text.\n");
+    let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let (w, _) = doc.theme.page_dimensions();
+    let line = |needle: &str| pages[0].iter().find_map(|c| match c {
+        DrawCmd::RichLine { spans, x_start, y, .. } if plain_text(spans) == needle => Some((*x_start,*y)),
+        _ => None
+    }).unwrap();
+    assert_eq!(line("Overlay"), (28.0, 658.0));
+    assert!(line("First note").0 > w - doc.theme.margin);
+    assert!(line("Next note").1 > line("First note").1);
+    assert_eq!(line("Body text.").1, doc.theme.margin);
+    for format in ["pdf", "png", "html", "epub"] {
+        let result = compile(&p, format, &f.0.join(format!("boxes.{format}")));
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+    }
+    for source in [
+        "@place[x=900,y=10,width=100,height=80,text=Overflow]\n",
+        "@place[x=10,y=10,width=40,height=20,text=Overflow]\n",
+        "@sidenote[side=start,text=Margin too narrow]\n",
+    ] {
+        let p = f.write("invalid.sifr", source);
+        let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+        assert!(layout_pages(&doc, &mut FontSystem::new()).is_err(), "{source}");
+    }
+}

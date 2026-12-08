@@ -1,4 +1,4 @@
-@page[columns=2, column_gap=20, dir=rtl, page_numbers=true, page_header={title}]
+@page[columns=2, column_gap=20, dir=rtl, paragraph_dir=auto, widow_control=true, page_numbers=true, page_header={title}]
 # تصميم الصفحات
 
 @float[shape=rect, side=start, width=90, height=110, pad=12]

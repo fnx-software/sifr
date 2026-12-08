@@ -101,6 +101,7 @@ pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
 .book-page {{ max-width: 740px; margin: 0 auto; }}
 .sifr-float-shape {{ background: {shape}; }}
 .sifr-grid {{ clear: both; margin-block: 1em; }}
+.sifr-positioned, .sifr-sidenote {{ background: {card}; padding: 0.6em; margin-block: 0.75em; }}
 .sifr-grid-cell {{ min-width: 0; overflow-wrap: anywhere; padding: 10pt; background: {card}; border-block-start: 1.5pt solid {acc}; }}
 h1 {{ color: {acc}; border-bottom: 2px solid {acc}; padding-bottom: 0.35rem; }}
 h2, h5 {{ color: {acc}; }}
@@ -247,6 +248,12 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                             body.push_str(&format!("<div class=\"sifr-float-shape\" aria-hidden=\"true\" style=\"{style}height:{height}pt;{radius}\"></div>\n"));
                         }
                     }
+                    Block::Place(spec) => {
+                        body.push_str(&format!("<aside class=\"sifr-positioned\">{}</aside>\n", spans_to_html(&spec.spans)));
+                    }
+                    Block::SideNote(spec) => {
+                        body.push_str(&format!("<aside class=\"sifr-sidenote\">{}</aside>\n", spans_to_html(&spec.spans)));
+                    }
                     Block::Grid(grid) => {
                         body.push_str(&format!("<div class=\"sifr-grid\" style=\"display:grid;grid-template-columns:repeat({},minmax(0,1fr));gap:{}pt;\">\n",
                             grid.columns, grid.gap));
@@ -347,7 +354,7 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
                 base64::engine::general_purpose::STANDARD.encode(&asset.bytes));
         }
     }
-    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.dir.as_deref(), None);
+    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.text_direction(), None);
     let lang = if rtl { "ar" } else { "en" };
     let dir = if rtl { "rtl" } else { "ltr" };
     let html = format!(
@@ -365,6 +372,8 @@ pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> 
         match block {
             Block::Float(spec) => spec.validate()?,
             Block::Grid(spec) => spec.validate()?,
+            Block::Place(spec) => spec.validate()?,
+            Block::SideNote(spec) => spec.validate()?,
             Block::Image { .. } if !allow_images =>
                 return Err("EPUB image packaging is not supported yet".to_string()),
             Block::PluginBlock { .. } =>

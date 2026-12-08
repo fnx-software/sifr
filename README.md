@@ -474,3 +474,10 @@ See [example/columns.sifr](example/columns.sifr). PDF/PNG flow across 1–4 colu
 ```
 
 Float sides follow the document's reading order. Circle floats use `shape=circle` and omit height. Local image floats use `image=picture.png, alt=Illustration, width=100` with automatic aspect ratio. Floats leave at least 80pt for text, are placed without overlap, and are cleared by block-level tables, grids, code, quotes and images. Grids wrap rich-text cells, keep rows atomic across column/page transitions, and fill in reading order. HTML/EPUB use reflowable CSS float/grid approximations. See `example/floats-grid.sifr`. Arbitrary polygons, overlapping floats, grid spans and nested components are not implemented.
+
+
+### Positioned text, marginalia and paragraph flow (v0.5 development)
+
+`@place[x=160,y=280,width=280,height=140,text=Caption]` places a rich-text overlay on the current physical page, measured in points from its top-left corner. It does not reserve flow space; overlap is intentional and the author is responsible for placement. Overflow is an error. `@sidenote[side=start,text=Note]` uses the physical margin on the logical start side, requires at least 64pt margins, stacks notes without overlap, and rejects a note that cannot fit on its current page. Semantic exports render both as in-flow asides. See `example/positioning.sifr`.
+
+`paragraph_dir = "auto"` allows per-paragraph direction independent of `dir` (document/column order). `widow_control = true` opts into keeping the first or last two lines of a flowing paragraph together when the next clear line fits; active floats and cases with insufficient capacity are excluded. It does not balance columns or remove all nearly empty final pages. Defaults preserve existing documents.
