@@ -4,6 +4,9 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(name = "sifr", version, about = "Sifr Engine — Markdown Plus with Data/Style separation")]
 pub struct Cli {
+    /// Print diagnostic stage timings to stderr.
+    #[arg(long, global = true)]
+    pub timings: bool,
     #[command(subcommand)]
     pub command: Commands,
 }
@@ -63,7 +66,7 @@ pub fn compile_once(
     font_system: &mut FontSystem,
     swash_cache: &mut SwashCache,
 ) -> Result<(Vec<PathBuf>, PathBuf, u128), String> {
-    compile_inner(input, format, output, Some(font_system), Some(swash_cache))
+    compile_inner(input, format, output, Some(font_system), Some(swash_cache), false)
 }
 
 fn compile_inner(
@@ -72,6 +75,7 @@ fn compile_inner(
     output: Option<&Path>,
     font_system: Option<&mut FontSystem>,
     swash_cache: Option<&mut SwashCache>,
+    timings: bool,
 ) -> Result<(Vec<PathBuf>, PathBuf, u128), String> {
     let t0 = Instant::now();
     let doc = load_document(input, &PluginRegistry::new())?;
@@ -82,23 +86,46 @@ fn compile_inner(
             return Err(format!("Output would overwrite source dependency: {}", out_path.display()));
         }
     }
-    
+    let parse = t0.elapsed();
+    let mut layout = Duration::ZERO;
+    let render_start;
     match format {
         OutputFormat::Pdf => {
             let font_system = font_system.ok_or("Missing font system")?;
+            let start = Instant::now();
             let pages = layout_pages(&doc, font_system)?;
+            layout = start.elapsed();
+            render_start = Instant::now();
             PdfRenderer::render(&doc, &pages, &out_path, font_system)?;
         }
         OutputFormat::Png => {
             let font_system = font_system.ok_or("Missing font system")?;
             let swash_cache = swash_cache.ok_or("Missing raster cache")?;
+            let start = Instant::now();
             let pages = layout_pages(&doc, font_system)?;
+            layout = start.elapsed();
+            render_start = Instant::now();
             PngRenderer::render(&doc, &pages, &out_path, font_system, swash_cache)?;
         }
-        OutputFormat::Html => HtmlRenderer::render(&doc, &out_path)?,
-        OutputFormat::Epub => EpubRenderer::render(&doc, &out_path)?,
+        OutputFormat::Html => {
+            render_start = Instant::now();
+            HtmlRenderer::render(&doc, &out_path)?;
+        }
+        OutputFormat::Epub => {
+            render_start = Instant::now();
+            EpubRenderer::render(&doc, &out_path)?;
+        }
     }
-    Ok((doc.watched_files, out_path, t0.elapsed().as_millis()))
+    let render = render_start.elapsed();
+    let total = t0.elapsed();
+    if timings {
+        let ms = |duration: Duration| duration.as_secs_f64() * 1000.0;
+        eprintln!(
+            "sifr-timings parse_ms={:.3} layout_ms={:.3} render_ms={:.3} compile_ms={:.3}",
+            ms(parse), ms(layout), ms(render), ms(total),
+        );
+    }
+    Ok((doc.watched_files, out_path, total.as_millis()))
 }
 
 fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
@@ -108,6 +135,7 @@ fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
 }
 
 pub fn run() {
+    let startup = Instant::now();
     let cli = Cli::parse();
     let format = match &cli.command {
         Commands::Compile { format, .. } | Commands::Watch { format, .. } => *format,
@@ -120,10 +148,13 @@ pub fn run() {
         fonts
     });
     let mut swash_cache = (format == OutputFormat::Png).then(SwashCache::new);
+    if cli.timings {
+        eprintln!("sifr-timings startup_ms={:.3}", startup.elapsed().as_secs_f64() * 1000.0);
+    }
     
     match cli.command {
         Commands::Compile { input, format, output } => {
-            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut()) {
+            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), cli.timings) {
                 Ok((_, out, ms)) => println!("✅ تم البناء خلال {ms}ms -> {}", out.display()),
                 Err(e) => {
                     eprintln!("❌ {e}");
@@ -133,7 +164,7 @@ pub fn run() {
         }
         Commands::Watch { input, format, output } => {
             let mut watched = vec![fs::canonicalize(&input).unwrap_or_else(|_| input.clone())];
-            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut()) {
+            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), cli.timings) {
                 Ok((files, out, ms)) => {
                     watched = files;
                     println!("✅ تم البناء الأول خلال {ms}ms -> {}", out.display());
@@ -149,7 +180,7 @@ pub fn run() {
                 
                 if current_stamps != last_stamps {
                     thread::sleep(Duration::from_millis(40));
-                    match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut()) {
+                    match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), cli.timings) {
                         Ok((files, out, ms)) => {
                             watched = files;
                             last_stamps = watched.iter().map(|p| file_stamp(p)).collect();

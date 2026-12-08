@@ -270,17 +270,37 @@ EPUB uses a deterministic, non-cryptographic content fingerprint as a fallback i
 ## Performance and development builds
 
 ```bash
-cargo build --locked --profile fast  # opt-in, lower optimization + incremental
-cargo build --locked --release       # production, unchanged optimization
 cargo check --locked --all-targets   # quick feedback without linking
-python3 scripts/benchmark.py --candidate target/release/sifr
+cargo build --locked                 # normal incremental development
+cargo build --locked --release       # production, unchanged optimization
+python3 scripts/benchmark.py --candidate target/release/sifr --profile-candidate
 ```
 
-For before/after results, pass a release executable built from baseline commit
-`8152923` via `--baseline /path/to/sifr-before`. The benchmark reports median
-whole-process PDF, HTML and EPUB export time for repeated and varied text. A CI
-benchmark job compares release executables; timing is informational, not a flaky
-pass/fail threshold.
+For a valid before/after comparison, build the baseline commit `8152923`
+and the current revision in separate target directories:
+
+```bash
+BENCH=$(mktemp -d)
+git worktree add --detach "$BENCH/baseline" 815292307ae3b21cc10f6616e0f2aafb9eebe071
+cargo build --locked --release --manifest-path "$BENCH/baseline/Cargo.toml" --target-dir "$BENCH/target-baseline"
+cargo build --locked --release
+python3 scripts/benchmark.py --baseline "$BENCH/target-baseline/release/sifr" --candidate target/release/sifr --runs 5 --profile-candidate
+git worktree remove "$BENCH/baseline"
+```
+
+The harness prints SHA-256 fingerprints and rejects byte-identical executables.
+The benchmark reports median whole-process PDF, HTML and EPUB export time;
+candidate stage profiling is a separate untimed diagnostic run.
+Run `sifr compile example/book.sifr -f pdf --timings` to inspect startup, parsing,
+layout and rendering. Startup includes argument parsing and font/cache initialization;
+render includes serialization and output writing. The compile timer excludes startup.
+
+The optional `fast` Cargo profile remains available for repeated builds but uses
+its own target directory and compiles all dependencies on first use. It is not a
+proven cold-build acceleration. Do not compare a cold custom-profile build with a
+cached release build; measure the same revisions under comparable cache conditions.
+
+CI benchmark timing is informational, not a flaky pass/fail threshold.
 
 The paged flow retains exact greedy line measurements, with a bounded
 per-document width cache and reusable shaping buffer. PDF and PNG shape each

@@ -242,3 +242,27 @@ fn circle_only_page_break_is_preserved() {
     let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
     assert_eq!(pages.len(), 2);
 }
+
+
+#[test]
+fn opt_in_timings_report_startup_and_compile_stages() {
+    let fixture = Fixture::new();
+    let source = fixture.write("timings.sifr", "# Timings\n\nHello world\n");
+    let target = fixture.0.join("timings.html");
+    let result = Command::new(env!("CARGO_BIN_EXE_sifr"))
+        .arg("compile")
+        .arg(&source)
+        .args(["-f", "html", "-o"])
+        .arg(&target)
+        .arg("--timings")
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    let stages: Vec<_> = stderr.lines().filter(|line| line.starts_with("sifr-timings ")).collect();
+    assert_eq!(stages.len(), 2);
+    assert!(stages[0].contains("startup_ms="));
+    for key in ["parse_ms=", "layout_ms=0.000", "render_ms=", "compile_ms="] {
+        assert!(stages[1].contains(key), "missing {key}: {}", stages[1]);
+    }
+}

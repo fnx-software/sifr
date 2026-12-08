@@ -134,4 +134,8 @@
 - [x] Lazy font setup for HTML/EPUB and opt-in fast Cargo profile.
 - [x] Guard source overwrite; reject unbreakable line overflow; wrap StatBlock rows.
 - [x] Regression tests and baseline/candidate benchmark workflow.
-- [ ] Confirm CI, benchmark measurements, and visual output parity.
+- [x] Commit e430bd0: 17 Rust tests pass on macOS and Linux CI; release builds pass.
+- [x] Benchmark harness now rejects identical binaries and isolates baseline and candidate target directories.
+- [x] Add opt-in startup, parse, layout and render timing diagnostics.
+- [ ] Confirm corrected baseline/candidate benchmark results and visual output parity.
+- [ ] Compare cold and warm Cargo build profiles under equivalent conditions.
