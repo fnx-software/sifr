@@ -372,3 +372,102 @@ fn page_number_settings_validate_and_override_theme() {
         assert!(load_document(&invalid, &PluginRegistry::new()).is_err(), "{settings}");
     }
 }
+
+#[test]
+fn forward_and_backward_page_references_resolve_to_actual_numbers() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let source = f.write("references.sifr", r"@page[page_numbers = true, page_number_start = 10]
+# Introduction {#intro}
+
+See page \ref{dragon-details}.
+
+@pagebreak
+
+## Dragon details {#dragon-details}
+
+- Return to page \ref{intro}.
+");
+    let doc = load_document(&source, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.title, "Introduction");
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let text = |page: &[DrawCmd]| page.iter().filter_map(|cmd| match cmd {
+        DrawCmd::RichLine { spans, .. } => Some(plain_text(spans)),
+        _ => None,
+    }).collect::<Vec<_>>().join("\n");
+    assert_eq!(pages.len(), 2);
+    assert!(text(&pages[0]).contains("See page 11."));
+    assert!(text(&pages[1]).contains("Return to page 10."));
+    assert!(!text(&pages[0]).contains(r"\ref{"));
+    assert!(!text(&pages[1]).contains("{#"));
+    for format in ["pdf", "png"] {
+        let target = f.0.join(format!("references.{format}"));
+        let output = compile(&source, format, &target);
+        assert!(output.status.success(), "{format}: {}", String::from_utf8_lossy(&output.stderr));
+    }
+    for format in ["html", "epub"] {
+        let target = f.0.join(format!("references.{format}"));
+        let output = compile(&source, format, &target);
+        assert!(!output.status.success());
+        assert!(!target.exists());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("no fixed page numbers"));
+    }
+}
+
+#[test]
+fn reference_target_uses_heading_page_after_automatic_pagination() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let mut source = String::from("@page[size = a5]\n# Introduction\n\nSee page \\ref{target}.\n\n");
+    for i in 0..120 {
+        source.push_str(&format!("Paragraph {i}. A short paragraph with words.\n\n"));
+    }
+    source.push_str("## Target heading {#target}\n");
+    let path = f.write("flow.sifr", &source);
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let target_page = pages.iter().position(|page| page.iter().any(|cmd|
+        matches!(cmd, DrawCmd::RichLine { spans, .. } if plain_text(spans) == "Target heading")
+    )).expect("target heading must exist") + 1;
+    assert!(target_page > 1);
+    assert!(pages[0].iter().any(|cmd| matches!(cmd, DrawCmd::RichLine { spans, .. }
+        if plain_text(spans) == format!("See page {target_page}."))));
+}
+
+#[test]
+fn references_validate_across_includes_and_reject_invalid_targets() {
+    let f = Fixture::new();
+    f.write("chapter.sifr", "# Chapter {#chapter}\n");
+    let path = f.write("book.sifr", "See page \\ref{chapter}.\n\n@include(chapter.sifr)\n");
+    assert!(load_document(&path, &PluginRegistry::new()).is_ok());
+    for source in [
+        "# A {#dup}\n\n## B {#dup}\n",
+        "See page \\ref{missing}.\n",
+        "See page \\ref{missing.\n",
+        "# A {#bad id}\n",
+        "# Title \\ref{title} {#title}\n",
+    ] {
+        let path = f.write("invalid.sifr", source);
+        assert!(load_document(&path, &PluginRegistry::new()).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn anchors_without_page_references_are_semantic_ids() {
+    use std::io::Read;
+    let f = Fixture::new();
+    let path = f.write("anchor.sifr", "# Chapter {#chapter-one}\n\nLiteral: \x60\\ref{not-a-reference}\x60.\n");
+    let html = f.0.join("anchor.html");
+    assert!(compile(&path, "html", &html).status.success());
+    let html = fs::read_to_string(html).unwrap();
+    assert!(html.contains("id=\"chapter-one\""));
+    assert!(!html.contains("{#chapter-one}"));
+    let epub = f.0.join("anchor.epub");
+    assert!(compile(&path, "epub", &epub).status.success());
+    let mut zip = zip::ZipArchive::new(fs::File::open(epub).unwrap()).unwrap();
+    let mut chapter = String::new();
+    zip.by_name("OEBPS/chapter_1.xhtml").unwrap().read_to_string(&mut chapter).unwrap();
+    assert!(chapter.contains("id=\"chapter-one\""));
+}

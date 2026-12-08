@@ -26,12 +26,12 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     
     for b in &doc.blocks {
         match b {
-            Block::Heading { level: 1, spans } if !current_blocks.is_empty() => {
+            Block::Heading { level: 1, spans, .. } if !current_blocks.is_empty() => {
                 chapters.push((current_title.clone(), std::mem::take(&mut current_blocks)));
                 current_title = crate::parser::plain_text(spans);
                 current_blocks.push(b.clone());
             }
-            Block::Heading { level: 1, spans } => {
+            Block::Heading { level: 1, spans, .. } => {
                 current_title = crate::parser::plain_text(spans);
                 current_blocks.push(b.clone());
             }

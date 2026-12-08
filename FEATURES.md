@@ -85,8 +85,8 @@
 
 ### References
 - [ ] Table of Contents (TOC) تلقائي
-- [x] Basic automatic PDF/PNG page numbering (CI verification pending)
-- [ ] Cross-references
+- [x] Basic automatic PDF/PNG page numbering (34 Rust tests pass on macOS and Linux)
+- [x] Basic named heading anchors and numeric page references (PDF/PNG; verification pending)
 - [ ] Footnotes
 - [ ] Index
 
@@ -162,5 +162,13 @@
 - [x] Opt-in numbered footers, configurable start and physical alignment.
 - [x] Theme and @page overrides; minimum margin validation.
 - [x] Full/incremental layout parity tests and multi-page geometry tests.
-- [ ] Verify CI and real rendered output on macOS.
-- [ ] Named anchors, cross-references, TOC, custom header/footer templates and numbering styles.
+- [x] Verify CI and macOS tests (34 passed); real numbered PDF generation succeeded.
+- [ ] Clickable links, TOC, custom header/footer templates and numbering styles.
+
+## Named anchors and page references
+
+- [x] Heading IDs, duplicate/missing reference validation, and cross-include resolution.
+- [x] Bounded multi-pass pagination and actual heading first-line page numbers.
+- [x] Preserve semantic heading IDs in HTML/EPUB; reject fixed page references there.
+- [x] Conservative full-layout fallback for references in watch mode.
+- [ ] Verify CI, actual exports, and reference-driven pagination parity.

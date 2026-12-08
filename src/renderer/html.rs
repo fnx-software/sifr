@@ -207,10 +207,11 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
             _ => {
                 close_list(&mut active_list, &mut body);
                 match b {
-                    Block::Heading { level, spans } => {
+                    Block::Heading { level, spans, anchor } => {
                         let tag = format!("h{}", (*level).clamp(1, 5));
                         let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
-                        body.push_str(&format!("<{tag}{dir_attr}>{}</{tag}>\n", spans_to_html(spans)));
+                        let id_attr = anchor.as_ref().map(|id| format!(" id=\"{}\"", esc_xml(id))).unwrap_or_default();
+                        body.push_str(&format!("<{tag}{dir_attr}{id_attr}>{}</{tag}>\n", spans_to_html(spans)));
                     }
                     Block::Paragraph(spans) => {
                         let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
@@ -300,6 +301,9 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> Result<(), String> {
+    if crate::parser::validate_references(blocks)? {
+        return Err("Page references require paginated PDF or PNG output; reflowable HTML and EPUB have no fixed page numbers".into());
+    }
     for block in blocks {
         match block {
             Block::Image { .. } if !allow_images =>

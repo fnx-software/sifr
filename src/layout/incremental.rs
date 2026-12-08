@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use cosmic_text::FontSystem;
 use crate::parser::{Block, LoadedDoc, Monster};
 use crate::theme::Theme;
-use super::DrawCmd;
+use super::{DrawCmd, layout_pages};
 use super::flow::{FlowCheckpoint, PageFlow};
 
 struct CachedLayout {
@@ -36,6 +36,22 @@ impl LayoutCache {
         &mut self, doc: &LoadedDoc, fonts: &mut FontSystem,
     ) -> Result<(&[Vec<DrawCmd>], ReuseStats), String> {
         doc.theme.validate()?;
+
+        // A later edit can change an earlier forward reference. Do not reuse
+        // prefix checkpoints for reference-bearing documents until dependency
+        // tracking can prove the resolved page map unchanged.
+        if crate::parser::validate_references(&doc.blocks)? {
+            let pages = layout_pages(doc, fonts)?;
+            let stats = ReuseStats { total_blocks: doc.blocks.len(), ..ReuseStats::default() };
+            self.previous = Some(CachedLayout {
+                theme: doc.theme.clone(),
+                monsters: doc.monsters.clone(),
+                blocks: doc.blocks.clone(),
+                pages,
+                checkpoints: Vec::new(),
+            });
+            return Ok((&self.previous.as_ref().expect("stored above").pages, stats));
+        }
 
         // All theme/data changes conservatively invalidate every checkpoint.
         // A stable font database is maintained by the calling watch process.
@@ -104,7 +120,6 @@ impl LayoutCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::layout_pages;
     use crate::parser::RichSpan;
 
     fn paragraph(text: impl Into<String>) -> Block {
@@ -260,6 +275,24 @@ mod tests {
         assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
         doc.theme.page_numbers = false;
         assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
+    }
+
+    #[test]
+    fn forward_references_force_safe_full_layout_after_edits() {
+        let mut fonts = FontSystem::new();
+        let mut cache = LayoutCache::default();
+        let mut doc = document(vec![
+            paragraph(r"See page \ref{target}."),
+            Block::PageBreak,
+            Block::Heading { level: 2, spans: vec![RichSpan::plain("Target")], anchor: Some("target".into()) },
+        ]);
+        assert_parity(&mut cache, &doc, &mut fonts);
+        doc.blocks.insert(2, paragraph("Inserted page"));
+        doc.blocks.insert(3, Block::PageBreak);
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
+        let (pages, _) = cache.update(&doc, &mut fonts).unwrap();
+        assert!(pages[0].iter().any(|cmd| matches!(cmd, DrawCmd::RichLine { spans, .. }
+            if crate::parser::plain_text(spans) == "See page 3.")));
     }
 
     #[test]
