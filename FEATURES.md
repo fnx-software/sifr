@@ -164,7 +164,7 @@
 - [x] Full/incremental layout parity tests and multi-page geometry tests.
 - [x] Verify CI and macOS tests (34 passed); real numbered PDF generation succeeded.
 - [x] External PDF link annotations, TOC and custom running decorations.
-- [ ] Clickable internal PDF references and additional numbering styles.
+- [~] Clickable internal PDF references, TOC links and heading outlines implemented; CI pending. Additional numbering styles pending.
 
 ## Named anchors and page references
 
@@ -202,3 +202,5 @@
 - [~] Independent Poppler geometry/font preflight and EPUBCheck workflow (verification pending).
 - [ ] PDF/X, ICC output intent, CMYK conversion, printer marks and full-bleed artwork.
 - [ ] Full visual regression and release conformance gates.
+- [x] e85cf37: 72 Rust tests passed on macOS/Linux, representative PDF parity and physical PDF preflight passed; EPUBCheck rejected three CSS direction declarations.
+- [~] Correct EPUB CSS direction and add actual PDF outlines/internal destinations; CI pending.

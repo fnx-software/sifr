@@ -38,7 +38,7 @@ fn export_pngs(
         
         for cmd in page_cmds {
             match cmd {
-                DrawCmd::Link { .. } => {}
+                DrawCmd::Link { .. } | DrawCmd::Bookmark { .. } => {}
                 DrawCmd::Image { asset, x, y, w, h } => {
                     let image = asset.pixmap()?;
                     let transform = Transform::from_row(

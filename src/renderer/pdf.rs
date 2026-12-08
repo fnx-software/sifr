@@ -5,6 +5,8 @@ use std::path::Path;
 use cosmic_text::{fontdb, Buffer, FontSystem, Metrics};
 use krilla::color::rgb;
 use krilla::action::LinkAction;
+use krilla::destination::XyzDestination;
+use krilla::outline::{Outline, OutlineNode};
 use krilla::annotation::{LinkAnnotation, Target};
 use krilla::geom::{PathBuilder as PdfPathBuilder, Point};
 use krilla::num::NormalizedF32;
@@ -89,6 +91,17 @@ fn positioned_advance(glyph: &PositionedGlyph, next: Option<&PositionedGlyph>) -
     next.map_or(glyph.w, |next| next.x - glyph.x) / glyph.font_size
 }
 
+fn outline_node(entries: &[(u8, String, XyzDestination)], index: &mut usize) -> OutlineNode {
+    let (level, title, destination) = &entries[*index];
+    let level = *level;
+    let mut node = OutlineNode::new(title.clone(), destination.clone());
+    *index += 1;
+    while *index < entries.len() && entries[*index].0 > level {
+        node.push_child(outline_node(entries, index));
+    }
+    node
+}
+
 fn export_pdf(
     doc: &LoadedDoc,
     pages: &[Vec<DrawCmd>],
@@ -112,6 +125,23 @@ fn export_pdf(
     let media_w = page_w + 2.0 * bleed;
     let media_h = page_h + 2.0 * bleed;
     let mut glyph_batch = Vec::new();
+    let mut destinations = HashMap::new();
+    let mut outline_entries = Vec::new();
+    for (index, commands) in pages.iter().enumerate() {
+        for command in commands {
+            if let DrawCmd::Bookmark { anchor, title, level, x, y } = command {
+                let destination = XyzDestination::new(index, Point::from_xy(*x + bleed, *y + bleed));
+                if let Some(id) = anchor { destinations.insert(id.clone(), destination.clone()); }
+                outline_entries.push((*level, title.clone(), destination));
+            }
+        }
+    }
+    let mut outline = Outline::new();
+    let mut index = 0;
+    while index < outline_entries.len() {
+        outline.push_child(outline_node(&outline_entries, &mut index));
+    }
+    document.set_outline(outline);
     
     for page_cmds in pages {
         let mut settings = PageSettings::from_wh(media_w, media_h).ok_or("Invalid page dimensions")?;
@@ -146,12 +176,15 @@ fn export_pdf(
         
         for cmd in page_cmds {
             match cmd {
+                DrawCmd::Bookmark { .. } => {}
                 DrawCmd::Link { x, y, w, h, url } => {
-                    if super::super::layout::safe_external_link(url) {
-                        if let Some(rect) = krilla::geom::Rect::from_xywh(*x + bleed, *y + bleed, *w, *h) {
-                            annotations.push(LinkAnnotation::new(rect,
-                                Target::Action(LinkAction::new(url.clone()).into())));
-                        }
+                    let target = if let Some(id) = url.strip_prefix('#') {
+                        destinations.get(id).map(|dest| Target::Destination(dest.clone().into()))
+                    } else if super::super::layout::safe_external_link(url) {
+                        Some(Target::Action(LinkAction::new(url.clone()).into()))
+                    } else { None };
+                    if let (Some(target), Some(rect)) = (target, krilla::geom::Rect::from_xywh(*x + bleed, *y + bleed, *w, *h)) {
+                        annotations.push(LinkAnnotation::new(rect, target));
                     }
                 }
                 DrawCmd::Image { asset, x, y, w, h } => {

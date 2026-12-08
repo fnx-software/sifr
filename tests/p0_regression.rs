@@ -1032,3 +1032,41 @@ fn rejects_invalid_custom_page_and_publication_settings() {
     let p = f.write("invalid.sifr", "@data(metadata.toml)\nText\n");
     assert!(load_document(&p, &PluginRegistry::new()).is_err());
 }
+
+
+#[test]
+fn headings_emit_bookmarks_and_toc_and_page_refs_emit_internal_links() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let p = f.write("navigation.sifr", "@page[page_numbers=true,page_number_start=20]\n@toc[title=Contents]\n@pagebreak\n# Chapter {#chapter}\nSee page \\ref{details}.\n@pagebreak\n## Details {#details}\nReturn to \\ref{chapter}.\n");
+    let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 3);
+    for (page, id) in [(1,"chapter"), (2,"details")] {
+        assert!(pages[page].iter().any(|c| matches!(c, DrawCmd::Bookmark { anchor: Some(anchor), y, .. }
+            if anchor == id && *y >= doc.theme.margin)));
+    }
+    assert_eq!(pages[0].iter().filter(|c| matches!(c, DrawCmd::Link { url, .. } if url.starts_with('#'))).count(), 2);
+    assert!(pages[1].iter().any(|c| matches!(c, DrawCmd::Link { url, .. } if url == "#details")));
+    assert!(pages[2].iter().any(|c| matches!(c, DrawCmd::Link { url, .. } if url == "#chapter")));
+    let result = compile(&p, "pdf", &f.0.join("navigation.pdf"));
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}
+#[test]
+fn epub_css_uses_xhtml_direction_attributes_not_css_direction() {
+    use std::io::Read;
+    let f = Fixture::new();
+    let p = f.write("book.sifr", "# كتاب\n\n```rust\nlet x = 1;\n```\n\n> Hello\n");
+    let out = f.0.join("book.epub");
+    let result = compile(&p, "epub", &out);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let mut zip = zip::ZipArchive::new(fs::File::open(out).unwrap()).unwrap();
+    let mut css = String::new();
+    zip.by_name("OEBPS/style.css").unwrap().read_to_string(&mut css).unwrap();
+    assert!(!css.contains("direction:"));
+    let mut chapter = String::new();
+    zip.by_name("OEBPS/chapter_1.xhtml").unwrap().read_to_string(&mut chapter).unwrap();
+    assert!(chapter.contains("dir=\"rtl\""));
+    assert!(chapter.contains("<pre dir=\"ltr\">"));
+}

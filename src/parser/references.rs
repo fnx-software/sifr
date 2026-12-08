@@ -119,23 +119,29 @@ pub(crate) fn validate_references(blocks: &[Block]) -> Result<bool, String> {
 pub(crate) fn resolve_spans(
     spans: &[RichSpan], pages: &HashMap<String, u64>, initial_page: u64,
 ) -> Result<Vec<RichSpan>, String> {
-    spans.iter().map(|span| {
+    let mut result = Vec::new();
+    for span in spans {
         if span.code || !span.text.contains(REF_PREFIX) {
-            return Ok(span.clone());
+            result.push(span.clone());
+            continue;
         }
         let refs = scan_refs(&span.text)?;
-        let mut text = String::new();
         let mut offset = 0;
         for (id, range) in refs {
-            text.push_str(&span.text[offset..range.start]);
-            text.push_str(&pages.get(id).copied().unwrap_or(initial_page).to_string());
+            if range.start > offset {
+                result.push(RichSpan { text: span.text[offset..range.start].to_owned(), ..span.clone() });
+            }
+            result.push(RichSpan {
+                text: pages.get(id).copied().unwrap_or(initial_page).to_string(),
+                link: Some(format!("#{id}")), ..span.clone()
+            });
             offset = range.end;
         }
-        text.push_str(&span.text[offset..]);
-        let mut resolved = span.clone();
-        resolved.text = text;
-        Ok(resolved)
-    }).collect()
+        if offset < span.text.len() {
+            result.push(RichSpan { text: span.text[offset..].to_owned(), ..span.clone() });
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -148,7 +154,9 @@ mod tests {
         span.bold = true;
         let pages = HashMap::from([("chapter-one".to_owned(), 12), ("chapter-two".to_owned(), 103)]);
         let resolved = resolve_spans(&[span], &pages, 1).unwrap();
-        assert_eq!(resolved[0].text, "انظر صفحة 12 ثم 103.");
+        assert_eq!(super::super::plain_text(&resolved), "انظر صفحة 12 ثم 103.");
+        assert_eq!(resolved[1].link.as_deref(), Some("#chapter-one"));
+        assert_eq!(resolved[3].link.as_deref(), Some("#chapter-two"));
         assert!(resolved[0].bold);
         let mut code = RichSpan::plain(r"\ref{chapter-one}");
         code.code = true;

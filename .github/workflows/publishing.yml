@@ -39,3 +39,7 @@ jobs:
         run: |
           epubcheck example/publication.epub
           epubcheck example/markdown.epub
+          target/release/sifr compile example/toc.sifr -f epub
+          epubcheck example/toc.epub
+          target/release/sifr compile example/components.sifr -f epub
+          epubcheck example/components.epub
