@@ -163,11 +163,12 @@ pub fn parse_sifr_recursive(
             blocks.push(Block::Circle { cx, cy, r, pad });
         } else if let Some((level, text)) = parse_heading(line) {
             flush_para(&mut para_buf, blocks);
+            let (text, anchor) = super::references::split_heading_anchor(text)?;
             let spans = parse_inline_spans(text);
             if level == 1 && doc_title.is_none() {
                 *doc_title = Some(super::plain_text(&spans));
             }
-            blocks.push(Block::Heading { level, spans });
+            blocks.push(Block::Heading { level, spans, anchor });
         } else if let Some((num, text)) = parse_ordered_list_item(line) {
             flush_para(&mut para_buf, blocks);
             blocks.push(Block::ListItem { ordered: true, index: num, spans: parse_inline_spans(text) });

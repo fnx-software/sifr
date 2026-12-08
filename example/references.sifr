@@ -1,0 +1,11 @@
+@theme(theme.toml)
+
+# رحلتي في المكتبة القديمة {#intro}
+
+انظر وصف التنين في الصفحة \ref{dragon-details}.
+
+@pagebreak
+
+## التنين الأحمر {#dragon-details}
+
+تبدأ تفاصيل التنين هنا. للعودة إلى المقدمة، انظر الصفحة \ref{intro}.

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use cosmic_text::FontSystem;
-use crate::parser::{detect_rtl, Block, LoadedDoc, Monster, RichSpan};
+use crate::parser::{detect_rtl, resolve_spans, validate_references, Block, LoadedDoc, Monster, RichSpan};
 use crate::theme::{PageNumberAlign, Theme};
 use super::{CircleObstacle, DrawCmd};
 use super::line_break::{fit_prefix, INITIAL_HINT};
@@ -35,6 +35,7 @@ pub(super) struct PageFlow<'a, 'f> {
     commands: Vec<DrawCmd>,
     y: f32,
     obstacles: Vec<CircleObstacle>,
+    anchor_pages: HashMap<String, u64>,
 }
 
 impl<'a, 'f> PageFlow<'a, 'f> {
@@ -44,6 +45,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         let mut flow = Self {
             theme, fonts, measure, width, height, pages: Vec::new(),
             commands: Vec::new(), y: theme.margin, obstacles: Vec::new(),
+            anchor_pages: HashMap::new(),
         };
         flow.background();
         flow
@@ -142,7 +144,8 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     fn wrap(
         &mut self, spans: &[RichSpan], style: LineStyle,
         left_pad: f32, right_pad: f32, after_gap: f32, marker: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<usize>, String> {
+        let mut first_page = None;
         let tokens = spans_to_tokens(spans);
         let mut index = 0;
         let mut hint = INITIAL_HINT;
@@ -167,16 +170,17 @@ impl<'a, 'f> PageFlow<'a, 'f> {
                     self.emit(vec![RichSpan { bold: true, ..RichSpan::plain(marker) }], a, b, marker_style);
                 }
             }
+            first_page.get_or_insert(self.pages.len());
             self.emit(line, start, end, style);
             self.y += style.height;
             hint = next - index;
             index = next;
         }
         self.y += after_gap;
-        Ok(())
+        Ok(first_page)
     }
 
-    fn heading(&mut self, level: u8, spans: &[RichSpan]) -> Result<(), String> {
+    fn heading(&mut self, level: u8, spans: &[RichSpan]) -> Result<Option<usize>, String> {
         let theme = self.theme;
         let (size_delta, height_delta, color) = match level {
             1 => (11.0, 12.0, theme.accent_color),
@@ -189,7 +193,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             color, rtl: detect_rtl(spans, theme.dir.as_deref()) };
         self.ensure_room(style.height + 14.0)?;
         let bold: Vec<_> = spans.iter().map(|span| RichSpan { bold: true, ..span.clone() }).collect();
-        self.wrap(&bold, style, 0.0, 0.0, if level == 1 { 4.0 } else { 6.0 }, None)?;
+        let first_page = self.wrap(&bold, style, 0.0, 0.0, if level == 1 { 4.0 } else { 6.0 }, None)?;
         if level == 1 {
             // Avoid drawing the decoration below the page on a long heading.
             if self.y + 2.0 <= self.bottom() {
@@ -198,7 +202,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             }
             self.y += 14.0;
         }
-        Ok(())
+        Ok(first_page)
     }
 
     fn circle(&mut self, cx: f32, cy: f32, r: f32, pad: f32) -> Result<(), String> {
@@ -270,8 +274,17 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             Block::PageBreak => {
                 if self.commands.len() > 1 { self.next_page(); }
             }
-            Block::Heading { level, spans } => self.heading(*level, spans)?,
-            Block::Paragraph(spans) => self.wrap(spans, self.line_style(spans), 0.0, 0.0, 9.0, None)?,
+            Block::Heading { level, spans, anchor } => {
+                let first_page = self.heading(*level, spans)?;
+                if let Some(id) = anchor {
+                    let page = first_page.ok_or_else(|| format!("Empty anchored heading: {id}"))?;
+                    let initial = if self.theme.page_numbers { u64::from(self.theme.page_number_start) } else { 1 };
+                    self.anchor_pages.insert(id.clone(), initial + page as u64);
+                }
+            }
+            Block::Paragraph(spans) => {
+                self.wrap(spans, self.line_style(spans), 0.0, 0.0, 9.0, None)?;
+            }
             Block::ListItem { ordered, index, spans } => {
                 let marker = if *ordered { format!("{index}.") } else { "•".to_string() };
                 let style = self.line_style(spans);
@@ -319,11 +332,43 @@ impl<'a, 'f> PageFlow<'a, 'f> {
 
 pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec<Vec<DrawCmd>>, String> {
     doc.theme.validate()?;
-    let mut flow = PageFlow::new(&doc.theme, font_system);
-    for block in &doc.blocks {
-        flow.push_block(block, &doc.monsters)?;
+    if !validate_references(&doc.blocks)? {
+        let mut flow = PageFlow::new(&doc.theme, font_system);
+        for block in &doc.blocks {
+            flow.push_block(block, &doc.monsters)?;
+        }
+        return Ok(flow.finish());
     }
-    Ok(flow.finish())
+
+    // Forward references can change line widths and therefore pagination.
+    // Resolve against the previous pass, then accept only a fixed point.
+    // Bound the number of passes so an oscillating layout cannot hang watch.
+    const MAX_REFERENCE_PASSES: usize = 8;
+    let initial = if doc.theme.page_numbers { u64::from(doc.theme.page_number_start) } else { 1 };
+    let mut known = HashMap::new();
+    for _ in 0..MAX_REFERENCE_PASSES {
+        let mut flow = PageFlow::new(&doc.theme, font_system);
+        for block in &doc.blocks {
+            match block {
+                Block::Paragraph(spans) => {
+                    let resolved = Block::Paragraph(resolve_spans(spans, &known, initial)?);
+                    flow.push_block(&resolved, &doc.monsters)?;
+                }
+                Block::ListItem { ordered, index, spans } => {
+                    let resolved = Block::ListItem {
+                        ordered: *ordered, index: *index, spans: resolve_spans(spans, &known, initial)?,
+                    };
+                    flow.push_block(&resolved, &doc.monsters)?;
+                }
+                _ => flow.push_block(block, &doc.monsters)?,
+            }
+        }
+        if flow.anchor_pages == known {
+            return Ok(flow.finish());
+        }
+        known = std::mem::take(&mut flow.anchor_pages);
+    }
+    Err("Page references did not converge after 8 layout passes; simplify the reference layout".into())
 }
 
 #[cfg(test)]

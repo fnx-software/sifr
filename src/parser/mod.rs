@@ -1,5 +1,7 @@
 mod markdown;
 mod commands;
+mod references;
+pub(crate) use references::{resolve_spans, validate_references};
 
 // إعادة تصدير الدوال لتكون عامة على مستوى وحدة parser
 pub use markdown::{
@@ -57,7 +59,7 @@ struct MonsterBook {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
-    Heading { level: u8, spans: Vec<RichSpan> },
+    Heading { level: u8, spans: Vec<RichSpan>, anchor: Option<String> },
     Paragraph(Vec<RichSpan>),
     ListItem { ordered: bool, index: usize, spans: Vec<RichSpan> },
     Circle { cx: f32, cy: f32, r: f32, pad: f32 },
@@ -143,6 +145,7 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
             _ => {}
         }
     }
+    validate_references(&blocks)?;
     watched_files.sort();
     watched_files.dedup();
     

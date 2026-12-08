@@ -124,7 +124,7 @@ sifr watch book.sifr -f pdf
 
 ---
 
-**ملاحظة:** الإحالات إلى الصفحات مثل `\ref{dragon-details}` وتعريف المراجع ما زالا ضمن خارطة الطريق. ترقيم الصفحات متاح في PDF وPNG. المثال أعلاه وملفات `example/` يستخدمان الميزات المنفذة فقط.
+**ملاحظة:** ترقيم الصفحات والإحالات إلى صفحات العناوين متاحة في PDF وPNG. العناوين ذات المعرّفات مدعومة في HTML وEPUB، أما الإحالات إلى أرقام الصفحات فتتطلب صيغة ذات صفحات ثابتة. المثال أعلاه وملفات `example/` يستخدمان الميزات المنفذة فقط.
 
 ## 📚 صيغة Sifr
 
@@ -385,7 +385,7 @@ session, not cold compilation, full PDF export, or watch polling/debounce latenc
 [Linux benchmark](https://github.com/fnx-software/sifr/actions/runs/48122447494).
 
 The checked-in quickstart example now contains its data and theme dependencies.
-Cross-reference syntax remains on the roadmap; basic page numbering is now implemented.
+Basic heading anchors and page-number references are implemented; see the separate paged example below.
 
 
 ### Automatic page numbering (PDF / PNG)
@@ -398,4 +398,27 @@ page_number_start = 1
 page_number_align = "center"
 ```
 
-Or override the same settings using `@page[page_numbers = true, page_number_start = 5, page_number_align = right]`. Alignment is physical (`left`, `center`, `right`), independent of paragraph direction. Numbers use decimal Western digits, a fixed 10-point size, and the theme text color and font. With numbering enabled, the margin must be at least 24 points. Numbering is disabled by default for existing documents. HTML and reflowable EPUB ignore this page decoration. Full and incremental layouts both finalize each page once, and changing numbering settings invalidates the previous layout. Explicitly positioned shapes may still intrude into margins; general header/footer templates and cross-references are separate future features.
+Or override the same settings using `@page[page_numbers = true, page_number_start = 5, page_number_align = right]`. Alignment is physical (`left`, `center`, `right`), independent of paragraph direction. Numbers use decimal Western digits, a fixed 10-point size, and the theme text color and font. With numbering enabled, the margin must be at least 24 points. Numbering is disabled by default for existing documents. HTML and reflowable EPUB ignore this page decoration. Full and incremental layouts both finalize each page once, and changing numbering settings invalidates the previous layout. Explicitly positioned shapes may still intrude into margins; general header/footer templates are a separate future feature.
+
+
+### Named heading anchors and page references
+
+Use a stable ID at the end of a heading (ASCII letter, then letters, digits or hyphens; maximum 64 bytes). A page reference in a paragraph or list item uses `\ref{name}`. Inline code is literal.
+
+```markdown
+@theme(theme.toml)
+
+# رحلتي في المكتبة القديمة {#intro}
+
+انظر وصف التنين في الصفحة \ref{dragon-details}.
+
+@pagebreak
+
+## التنين الأحمر {#dragon-details}
+
+تبدأ تفاصيل التنين هنا. للعودة إلى المقدمة، انظر الصفحة \ref{intro}.
+```
+
+Run `sifr compile example/references.sifr -f pdf` or use PNG. A reference prints the actual page number of the heading's first laid-out line, using the configured start number when numbering is enabled (otherwise physical pages starting at 1). Forward and backward references work across included files. Invalid, missing or duplicate anchors fail compilation. Pagination is recomputed until the reference page map stabilizes, with an eight-pass limit.
+
+HTML and reflowable EPUB export heading IDs when no page references are present. They reject documents containing page-number references rather than inventing fixed pages. PDF references are numeric text, not clickable links. Reference-bearing documents currently use full layout in watch mode, because edits later in the book can change an earlier reference. The incremental checkpoint optimization still applies to documents without page references.
