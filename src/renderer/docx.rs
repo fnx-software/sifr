@@ -1,0 +1,336 @@
+//! Editable reflowable Word documents. This is not a fixed-layout conversion.
+//! Use a small explicit OOXML subset and fail for unsupported decorative
+//! shapes rather than silently pretending to reproduce their print geometry.
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::Path;
+use zip::{CompressionMethod, ZipWriter};
+use zip::write::SimpleFileOptions;
+use crate::assets::{RasterAsset, read_asset};
+use crate::parser::{Block, LoadedDoc, RichSpan, detect_rtl, first_strong_direction};
+use super::html::{esc_xml, validate_semantic_blocks};
+use super::output::StagedOutput;
+
+const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const REL: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+const XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#;
+
+pub struct DocxRenderer;
+
+fn color(rgb: [u8; 3]) -> String { format!("{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]) }
+fn twip(points: f32) -> u32 { (points * 20.0).round() as u32 }
+fn emu(points: f32) -> u32 { (points * 12700.0).round() as u32 }
+
+fn ensure_xml(text: &str) -> Result<(), String> {
+    if text.chars().any(|c| !matches!(c, '\t' | '\n' | '\r') && (c < '\u{20}' || c == '\u{fffe}' || c == '\u{ffff}')) {
+        return Err("DOCX content contains a character forbidden in XML 1.0".into());
+    }
+    Ok(())
+}
+
+struct Builder<'a> {
+    doc: &'a LoadedDoc,
+    relationships: String,
+    next_rel: usize,
+    assets: Vec<(String, RasterAsset)>,
+    anchors: HashMap<String, (usize, String)>,
+    column_width: f32,
+    rtl: bool,
+}
+
+impl<'a> Builder<'a> {
+    fn new(doc: &'a LoadedDoc) -> Self {
+        let mut anchors = HashMap::new();
+        for block in &doc.blocks {
+            if let Block::Heading { anchor: Some(id), .. } = block {
+                let number = anchors.len() + 1;
+                anchors.insert(id.clone(), (number, format!("sifr_{number}")));
+            }
+        }
+        let (w, _) = doc.theme.page_dimensions();
+        let columns = f32::from(doc.theme.columns);
+        let column_width = (w - 2.0 * doc.theme.margin - (columns - 1.0) * doc.theme.column_gap) / columns;
+        Self { doc, relationships: format!("{XML}<Relationships xmlns=\"{REL}\"><Relationship Id=\"rId1\" Type=\"{R}/styles\" Target=\"styles.xml\"/>"),
+            next_rel: 2, assets: Vec::new(), anchors, column_width,
+            rtl: crate::parser::document_is_rtl(doc) }
+    }
+
+    fn relation(&mut self, kind: &str, target: &str, external: bool) -> String {
+        let id = format!("rId{}", self.next_rel);
+        self.next_rel += 1;
+        let mode = if external { " TargetMode=\"External\"" } else { "" };
+        write!(self.relationships, "<Relationship Id=\"{id}\" Type=\"{R}/{kind}\" Target=\"{}\"{mode}/>", esc_xml(target)).unwrap();
+        id
+    }
+
+    fn run(&mut self, span: &RichSpan) -> Result<String, String> {
+        ensure_xml(&span.text)?;
+        let mut props = String::new();
+        if span.code {
+            props.push_str("<w:rFonts w:ascii=\"Courier New\" w:hAnsi=\"Courier New\" w:cs=\"Courier New\"/>");
+        }
+        if span.bold { props.push_str("<w:b/><w:bCs/>"); }
+        if span.italic { props.push_str("<w:i/><w:iCs/>"); }
+        if span.strikethrough { props.push_str("<w:strike/>"); }
+        if let Some(rgb) = span.foreground.or(span.link.as_ref().map(|_| self.doc.theme.accent_color)) {
+            write!(props, "<w:color w:val=\"{}\"/>", color(rgb)).unwrap();
+        }
+        if span.link.is_some() { props.push_str("<w:u w:val=\"single\"/>"); }
+        if first_strong_direction(std::slice::from_ref(span)) == Some(true) {
+            props.push_str("<w:rtl/>");
+        }
+        let mut body = String::new();
+        // Word treats tabs and explicit line breaks as elements, not literal
+        // XML whitespace. The ordinary parser already folds body lines.
+        let text = span.text.replace("\r\n", "\n").replace('\r', "\n");
+        for (i, line) in text.split('\n').enumerate() {
+            if i != 0 { body.push_str("<w:br/>"); }
+            for (j, part) in line.split('\t').enumerate() {
+                if j != 0 { body.push_str("<w:tab/>"); }
+                write!(body, "<w:t xml:space=\"preserve\">{}</w:t>", esc_xml(part)).unwrap();
+            }
+        }
+        let run = format!("<w:r><w:rPr>{props}</w:rPr>{body}</w:r>");
+        match span.link.as_deref() {
+            Some(link) if link.starts_with('#') => {
+                let (_, target) = self.anchors.get(&link[1..])
+                    .ok_or_else(|| format!("Unknown DOCX internal link: {link}"))?;
+                Ok(format!("<w:hyperlink w:anchor=\"{target}\">{run}</w:hyperlink>"))
+            }
+            Some(link) if crate::layout::safe_external_link(link) => {
+                ensure_xml(link)?;
+                let id = self.relation("hyperlink", link, true);
+                Ok(format!("<w:hyperlink r:id=\"{id}\">{run}</w:hyperlink>"))
+            }
+            Some(link) => Err(format!("Unsupported DOCX link: {link}")),
+            None => Ok(run),
+        }
+    }
+
+    fn paragraph(&mut self, spans: &[RichSpan], style: &str, anchor: Option<&str>) -> Result<String, String> {
+        let rtl = detect_rtl(spans, self.doc.theme.text_direction());
+        let align = if rtl { "right" } else { "left" };
+        let bidi = u8::from(rtl);
+        let mut result = format!("<w:p><w:pPr><w:pStyle w:val=\"{style}\"/><w:bidi w:val=\"{bidi}\"/><w:jc w:val=\"{align}\"/></w:pPr>");
+        let bookmark = anchor.and_then(|id| self.anchors.get(id)).cloned();
+        if let Some((id, name)) = &bookmark {
+            write!(result, "<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/>").unwrap();
+        }
+        for span in spans { result.push_str(&self.run(span)?); }
+        if let Some((id, _)) = bookmark { write!(result, "<w:bookmarkEnd w:id=\"{id}\"/>").unwrap(); }
+        result.push_str("</w:p>");
+        Ok(result)
+    }
+
+    fn table(&mut self, rows: &[Vec<Vec<RichSpan>>], has_header: bool) -> Result<String, String> {
+        let columns = rows.first().map_or(0, Vec::len);
+        if columns == 0 || columns > 64 || rows.iter().any(|row| row.len() != columns) {
+            return Err("Invalid DOCX table geometry".into());
+        }
+        let width = twip(self.column_width / columns as f32).max(1);
+        let bidi = if self.rtl { "<w:bidiVisual/>" } else { "" };
+        let mut out = format!("<w:tbl><w:tblPr>{bidi}<w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders>");
+        for edge in ["top","left","bottom","right","insideH","insideV"] {
+            write!(out, "<w:{edge} w:val=\"single\" w:sz=\"4\" w:color=\"D0D0D0\"/>").unwrap();
+        }
+        out.push_str("</w:tblBorders><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>");
+        for _ in 0..columns { write!(out, "<w:gridCol w:w=\"{width}\"/>").unwrap(); }
+        out.push_str("</w:tblGrid>");
+        for (index, row) in rows.iter().enumerate() {
+            let header = has_header && index == 0;
+            out.push_str("<w:tr>");
+            if header { out.push_str("<w:trPr><w:tblHeader/></w:trPr>"); }
+            for cell in row {
+                write!(out, "<w:tc><w:tcPr><w:tcW w:w=\"{width}\" w:type=\"dxa\"/>").unwrap();
+                if header { write!(out, "<w:shd w:fill=\"{}\" w:val=\"clear\"/>", color(self.doc.theme.card_bg)).unwrap(); }
+                out.push_str("</w:tcPr>");
+                let spans = if header { cell.iter().map(|s| RichSpan { bold: true, ..s.clone() }).collect() } else { cell.clone() };
+                out.push_str(&self.paragraph(&spans, "Normal", None)?);
+                out.push_str("</w:tc>");
+            }
+            out.push_str("</w:tr>");
+        }
+        out.push_str("</w:tbl>");
+        Ok(out)
+    }
+
+    fn image(&mut self, path: &str, alt: &str, width: Option<f32>, caption: Option<&str>) -> Result<String, String> {
+        ensure_xml(alt)?;
+        let asset = read_asset(Path::new(path))?;
+        let ratio = asset.height as f32 / asset.width as f32;
+        let (_, page_height) = self.doc.theme.page_dimensions();
+        let w = width.unwrap_or(asset.width as f32).min(self.column_width)
+            .min((page_height - 2.0 * self.doc.theme.margin - 30.0) / ratio);
+        if !w.is_finite() || w <= 0.0 { return Err("Invalid DOCX image size".into()); }
+        let (cx, cy) = (emu(w).max(1), emu(w * ratio).max(1));
+        let number = self.assets.len() + 1;
+        let filename = format!("media/image{number}.{}", asset.kind.extension());
+        let id = self.relation("image", &filename, false);
+        let alt = esc_xml(alt);
+        self.assets.push((filename, asset));
+        let mut out = format!(r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing>
+<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/>
+<wp:docPr id="{number}" name="Image {number}" descr="{alt}"/>
+<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>
+<pic:nvPicPr><pic:cNvPr id="{number}" name="Image {number}" descr="{alt}"/><pic:cNvPicPr/></pic:nvPicPr>
+<pic:blipFill><a:blip r:embed="{id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#);
+        if let Some(caption) = caption {
+            out.push_str(&self.paragraph(&[RichSpan { italic: true, ..RichSpan::plain(caption) }], "Normal", None)?);
+        }
+        Ok(out)
+    }
+
+    fn block(&mut self, block: &Block) -> Result<String, String> {
+        match block {
+            Block::Heading { level, spans, anchor } =>
+                self.paragraph(spans, &format!("Heading{}", (*level).clamp(1,5)), anchor.as_deref()),
+            Block::Paragraph(spans) => self.paragraph(spans, "Normal", None),
+            Block::ListItem { ordered, index, spans } => {
+                let mut text = vec![RichSpan::plain(if *ordered { format!("{index}. ") } else { "• ".to_owned() })];
+                text.extend_from_slice(spans);
+                self.paragraph(&text, "ListParagraph", None)
+            }
+            Block::Table { headers, rows } => {
+                let mut data = vec![headers.clone()];
+                data.extend_from_slice(rows);
+                self.table(&data, true)
+            }
+            Block::Grid(grid) => {
+                let columns = usize::from(grid.columns);
+                let data: Vec<_> = grid.cells.chunks(columns).map(|row| {
+                    let mut row = row.to_vec();
+                    row.resize_with(columns, Vec::new);
+                    row
+                }).collect();
+                self.table(&data, false)
+            }
+            Block::Image { path, alt, width, caption } => self.image(path, alt, *width, caption.as_deref()),
+            Block::FullBleed { path, alt } => self.image(path, alt, Some(self.column_width), None),
+            Block::Float(spec) if spec.image.is_some() =>
+                self.image(spec.image.as_deref().unwrap(), &spec.alt, Some(spec.width), None),
+            Block::Float(_) | Block::Circle { .. } => Err("DOCX does not reproduce decorative float shapes; remove the shape or use PDF".into()),
+            Block::Place(spec) => self.paragraph(&spec.spans, "Normal", None),
+            Block::SideNote(spec) => self.paragraph(&spec.spans, "Quote", None),
+            Block::Accordion(spec) => {
+                let mut result = self.paragraph(&[RichSpan::plain(&spec.title)], "Heading3", None)?;
+                result.push_str(&self.paragraph(&spec.spans, "Normal", None)?);
+                Ok(result)
+            }
+            Block::BarChart(chart) => {
+                let mut rows = Vec::new();
+                rows.push(vec![vec![RichSpan::plain(&chart.title)], vec![RichSpan::plain(&chart.unit)]]);
+                for item in &chart.rows {
+                    rows.push(vec![vec![RichSpan::plain(&item.label)], vec![RichSpan::plain(chart.displayed_value(item.value))]]);
+                }
+                self.table(&rows, true)
+            }
+            Block::StatBlock { id } => {
+                let m = self.doc.monsters.get(id).ok_or_else(|| format!("Unknown StatBlock: {id}"))?.clone();
+                let mut out = self.paragraph(&[RichSpan::plain(m.name)], "Heading3", None)?;
+                for text in [m.kind, format!("AC: {} | HP: {}", m.ac, m.hp), m.stats, m.action] {
+                    out.push_str(&self.paragraph(&[RichSpan::plain(text)], "Normal", None)?);
+                }
+                Ok(out)
+            }
+            Block::Toc { title, entries, .. } | Block::Index { title, entries } => {
+                let mut out = self.paragraph(&[RichSpan::plain(title)], "Heading2", None)?;
+                for entry in entries {
+                    let span = RichSpan { link: Some(format!("#{}", entry.anchor)), ..RichSpan::plain(&entry.title) };
+                    out.push_str(&self.paragraph(&[span], "Normal", None)?);
+                }
+                Ok(out)
+            }
+            Block::Blockquote(inner) => {
+                let mut out = String::new();
+                for block in inner {
+                    match block {
+                        Block::Paragraph(spans) => out.push_str(&self.paragraph(spans, "Quote", None)?),
+                        _ => return Err("Unsupported DOCX blockquote child".into()),
+                    }
+                }
+                Ok(out)
+            }
+            Block::CodeBlock { code, .. } => {
+                let mut out = String::new();
+                for line in code.split('\n') {
+                    out.push_str(&self.paragraph(&[RichSpan { code: true, ..RichSpan::plain(line) }], "Code", None)?);
+                }
+                Ok(out)
+            }
+            Block::PageBreak => Ok("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>".into()),
+            Block::HorizontalRule => Ok("<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:color=\"A0A0A0\"/></w:pBdr></w:pPr></w:p>".into()),
+            Block::Component { .. } | Block::NoteDefinition { .. } | Block::NotesPlaceholder { .. } | Block::PluginBlock { .. } =>
+                Err("Unexpanded or unsupported block in DOCX".into()),
+        }
+    }
+
+    fn document(&mut self) -> Result<String, String> {
+        let mut out = format!(r#"{XML}<w:document xmlns:w="{W}" xmlns:r="{R}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>"#);
+        for block in &self.doc.blocks {
+            out.push_str(&self.block(block)?);
+        }
+        let (w, h) = self.doc.theme.page_dimensions();
+        let margin = twip(self.doc.theme.margin);
+        let cols = self.doc.theme.columns;
+        let gap = twip(self.doc.theme.column_gap);
+        let bidi = if self.rtl { "<w:bidi/>" } else { "" };
+        write!(out, r#"<w:sectPr><w:pgSz w:w="{}" w:h="{}"/><w:pgMar w:top="{margin}" w:right="{margin}" w:bottom="{margin}" w:left="{margin}" w:header="0" w:footer="0" w:gutter="0"/><w:cols w:num="{cols}" w:space="{gap}"/>{bidi}</w:sectPr></w:body></w:document>"#, twip(w), twip(h)).unwrap();
+        Ok(out)
+    }
+}
+
+fn styles(doc: &LoadedDoc) -> Result<String, String> {
+    let font = doc.theme.font_family.as_deref().unwrap_or("Arial");
+    ensure_xml(font)?;
+    let font = esc_xml(font);
+    let lang = esc_xml(doc.publication.language(crate::parser::document_is_rtl(doc)));
+    let size = (doc.theme.font_size * 2.0).round() as u32;
+    let mut out = format!(r#"{XML}<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:cs="{font}" w:eastAsia="{font}"/><w:color w:val="{}"/><w:sz w:val="{size}"/><w:szCs w:val="{size}"/><w:lang w:val="{lang}" w:bidi="{lang}" w:eastAsia="{lang}"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="{}" w:lineRule="atLeast"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#, color(doc.theme.text_color), twip(doc.theme.line_height));
+    let accent = color(doc.theme.accent_color);
+    for level in 1..=5 {
+        let font_size = size + [22,14,8,4,1][level-1];
+        write!(out, r#"<w:style w:type="paragraph" w:styleId="Heading{level}"><w:name w:val="heading {level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="200" w:after="100"/><w:outlineLvl w:val="{}"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{accent}"/><w:sz w:val="{font_size}"/><w:szCs w:val="{font_size}"/></w:rPr></w:style>"#, level-1).unwrap();
+    }
+    out.push_str(r#"<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="240" w:right="240"/></w:pPr><w:rPr><w:i/><w:iCs/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/></w:rPr></w:style></w:styles>"#);
+    Ok(out)
+}
+
+impl DocxRenderer {
+    pub fn render(doc: &LoadedDoc, path: &Path) -> Result<(), String> {
+        doc.theme.validate()?;
+        doc.publication.validate()?;
+        validate_semantic_blocks(&doc.blocks, true)?;
+        ensure_xml(&doc.title)?;
+        let authors = doc.publication.authors.join("; ");
+        let description = doc.publication.description.as_deref().unwrap_or("");
+        ensure_xml(&authors)?;
+        ensure_xml(description)?;
+        let mut builder = Builder::new(doc);
+        let document = builder.document()?;
+        let styles = styles(doc)?;
+        builder.relationships.push_str("</Relationships>");
+        let core = format!(r#"{XML}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{}</dc:title><dc:creator>{}</dc:creator><dc:description>{}</dc:description><dc:language>{}</dc:language></cp:coreProperties>"#, esc_xml(&doc.title), esc_xml(&authors), esc_xml(description), esc_xml(doc.publication.language(builder.rtl)));
+        let types = format!(r#"{XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>"#);
+        let roots = format!(r#"{XML}<Relationships xmlns="{REL}"><Relationship Id="rId1" Type="{R}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>"#);
+        let mut output = StagedOutput::new(path, &doc.watched_files)?;
+        let mut zip = ZipWriter::new(output.file());
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        for (name, xml) in [("[Content_Types].xml", types), ("_rels/.rels", roots),
+            ("word/document.xml", document), ("word/styles.xml", styles),
+            ("word/_rels/document.xml.rels", builder.relationships), ("docProps/core.xml", core)] {
+            zip.start_file(name, options).map_err(|e| e.to_string())?;
+            zip.write_all(xml.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        for (name, asset) in builder.assets {
+            zip.start_file(format!("word/{name}"), options).map_err(|e| e.to_string())?;
+            zip.write_all(&asset.bytes).map_err(|e| e.to_string())?;
+        }
+        zip.finish().map_err(|e| e.to_string())?;
+        output.commit(&doc.watched_files)
+    }
+}

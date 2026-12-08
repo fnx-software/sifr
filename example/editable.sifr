@@ -1,0 +1,29 @@
+@page[size=a4,dir=rtl,paragraph_dir=auto]
+
+# دليل النشر {#guide}
+
+هذا مثال **قابل للتحرير** في Word مع مرجع[^source].
+
+An English paragraph with [Sifr](https://example.com).
+
+## جدول
+
+| الاسم | القيمة |
+|---|---|
+| Dragon | 27 |
+| المكتبة | كتاب |
+
+@accordion[title=تفاصيل,text=محتوى إضافي]
+
+@chart[title=Attributes,unit=points]
+@bar[label=Strength,value=27]
+@bar[label=Dexterity,value=10]
+@endchart
+
+[^source]: معلومات المصدر.
+
+@notes[title=الملاحظات]
+
+@index[title=الفهرس]
+@index-entry[term=النشر,anchor=guide]
+@endindex

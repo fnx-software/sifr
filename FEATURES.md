@@ -221,3 +221,7 @@
 - [~] Numbered linked endnotes with strict definitions and first-use order; subject index with actual heading page targets and EPUB chapter links (CI pending). True page-bottom footnotes and locale-aware collation remain pending.
 - [x] 970c6ac: 83 Rust tests and HTML live-preview integration pass on Linux.
 - [~] Actual paginated PDF preview with warm layout state and in-memory PDF bytes; HTML/PDF HTTP integration test (CI pending).
+
+## v0.9 editable exports
+
+- [~] Native editable DOCX subset: bilingual text, headings, tables, local raster images, internal/external links, notes and subject index, metadata and reflow fallbacks. Rust/package/LibreOffice verification pending. Word visual QA required.

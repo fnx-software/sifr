@@ -533,3 +533,8 @@ Use `Text[^source]` and a one-line definition `[^source]: **Source information**
 ### Paged live preview
 
 `target/release/sifr preview example/book-apparatus.sifr --format pdf --port 8787` serves the actual PDF bytes rendered by the same engine as compile, including margins, columns, links and print geometry. It retains fonts and incremental layout checkpoints across edits (reference-bearing documents may require a full layout). No temporary export is written. Use a browser with a native PDF viewer or the Open document link. Browser page/zoom state may reset on reload. This server is still local only and intended for trusted source documents.
+
+
+### Editable Word export (v0.9 development)
+
+`target/release/sifr compile example/editable.sifr -f docx` produces a native OOXML Word document with editable paragraphs, styled headings, rich text, tables, embedded PNG/JPEG, external and internal links, page breaks, basic columns, metadata, and expanded interactive blocks. The print geometry is intentionally reflowable: lists use literal markers, positioned text and notes reflow, chart values become tables, and full-bleed images become inline images. Numeric fixed-page references and decorative circle/rectangle floats are rejected. Print-only marks, bleed and running header/footer/page-number settings are not reproduced. This is not PDF-to-Word visual parity. Structural package checks and an independent LibreOffice opening smoke test are provided.
