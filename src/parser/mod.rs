@@ -190,6 +190,10 @@ fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) -> Result<(), St
             "page_numbers" => { theme.page_numbers = v.parse::<bool>().map_err(|_| format!("Invalid {k}: {v}"))?; }
             "page_number_start" => { theme.page_number_start = v.parse::<u32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
             "page_number_align" => { theme.page_number_align = v.parse()?; }
+            "page_header" => { theme.page_header = Some(v.clone()); }
+            "page_footer" => { theme.page_footer = Some(v.clone()); }
+            "page_header_align" => { theme.page_header_align = v.parse()?; }
+            "page_footer_align" => { theme.page_footer_align = v.parse()?; }
             _ => return Err(format!("Unknown page setting: {k}")),
         }
     }

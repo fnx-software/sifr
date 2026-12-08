@@ -644,3 +644,39 @@ fn toc_generated_anchors_do_not_collide_with_explicit_ids() {
     let invalid = f.write("invalid.sifr", "@toc[depth = 9]\n# Chapter\n");
     assert!(load_document(&invalid, &PluginRegistry::new()).is_err());
 }
+
+#[test]
+fn page_header_and_footer_templates_expand_and_stay_in_margins() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    f.write("theme.toml", "page_numbers = true\npage_number_start = 8\npage_header = \"{title}\"\npage_footer = \"Page {page}\"\npage_header_align = \"right\"\npage_footer_align = \"left\"\n");
+    let path = f.write("book.sifr", "@theme(theme.toml)\n# Book title\n\n@pagebreak\n\n## Chapter\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 2);
+    let (_, h) = doc.theme.page_dimensions();
+    for (index, page) in pages.iter().enumerate() {
+        let header = page.iter().filter_map(|cmd| match cmd {
+            DrawCmd::RichLine { spans, y, .. } if *y < doc.theme.margin => Some(plain_text(spans)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let footer = page.iter().filter_map(|cmd| match cmd {
+            DrawCmd::RichLine { spans, y, .. } if *y >= h - doc.theme.margin => Some(plain_text(spans)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(header, vec!["Book title".to_string()]);
+        assert_eq!(footer, vec![format!("Page {}", 8 + index)]);
+    }
+}
+
+#[test]
+fn too_wide_page_decoration_is_not_silently_clipped() {
+    use cosmic_text::FontSystem;
+    let f = Fixture::new();
+    let path = f.write("book.sifr", "# Book\n");
+    let mut doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    doc.theme.page_header = Some("W".repeat(400));
+    let result = sifr::layout::layout_pages(&doc, &mut FontSystem::new());
+    assert!(result.is_err());
+}

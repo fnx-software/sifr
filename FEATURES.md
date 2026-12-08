@@ -180,3 +180,4 @@
 - [ ] Verify complete v0.4 sample, visual QA, headers/footers and final release gates.
 - [x] Local raster assets, external PDF links, strike decorations and lexical highlighting implemented; pending CI and visual QA.
 - [x] Automatic TOC, generated IDs, actual page convergence and semantic links; validation pending.
+- [x] Running header/footer templates with title/page placeholders and alignment, tested for cache invalidation (CI pending).

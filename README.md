@@ -439,3 +439,14 @@ External HTTP/HTTPS/mailto links get PDF annotations and visible underlines in p
 Place `@toc` or `@toc[title = Contents, depth = 3]` in the document. The depth is 1–5. Named heading IDs are preserved; missing ones are generated without collisions. PDF/PNG paginate until the page map is stable. HTML and EPUB use heading links instead of artificial page numbers. `example/toc.sifr` is a bilingual sample. TOC-containing documents use the safe full-layout path during watch. The table of contents is not a PDF outline yet.
 
 See [syntax](docs/syntax.md), [themes](docs/theme.md), and [components](docs/components.md) for the supported language subset.
+
+### Running page decorations
+
+```toml
+page_header = "{title}"
+page_header_align = "right"
+page_footer = "Page {page}"
+page_footer_align = "center"
+```
+
+Optional single-line headers/footers support `{title}` and `{page}` placeholders, physical alignment, and the same 10-point font as page numbers. A custom footer replaces the default numeric footer. Both occupy the page margins and require at least 24 points; overly wide decoration text fails rather than clipping. Title/theme changes invalidate cached pages. Fixed-page decorations are ignored by HTML/EPUB.

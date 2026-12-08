@@ -188,7 +188,7 @@ impl PageFlow<'_, '_> {
                     self.draw_row(&header, width, rtl, true);
                     header_drawn = true;
                 } else if self.y + row.height > self.bottom() {
-                    self.next_page();
+                    self.next_page()?;
                     self.draw_row(&header, width, rtl, true);
                 }
                 self.draw_row(&row, width, rtl, false);

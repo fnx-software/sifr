@@ -20,3 +20,7 @@ page_number_align = "center"
 ```
 
 Page size: a4, a5, b5, letter. Distances are points, colors are RGB triplets. Direction: auto, ltr, rtl. Page numbers are optional, require at least 24 points of margin, and use physical left/center/right alignment. `@page[size = a5, page_numbers = true]` overrides supported settings. HTML/EPUB reflow their text and ignore paged footers. Custom page sizes and professional print color spaces are future work.
+
+## Running page decorations
+
+`page_header` and `page_footer` are optional single-line templates (max 512 bytes). `{title}` and `{page}` expand at page finalization. `page_header_align` and `page_footer_align` select left/center/right. Custom footer replaces default page number. Margins must be at least 24 points, and overly wide decorations are errors.

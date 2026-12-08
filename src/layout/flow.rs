@@ -36,6 +36,7 @@ pub(super) struct PageFlow<'a, 'f> {
     pub(super) y: f32,
     pub(super) obstacles: Vec<CircleObstacle>,
     anchor_pages: HashMap<String, u64>,
+    title: &'a str,
 }
 
 impl<'a, 'f> PageFlow<'a, 'f> {
@@ -45,9 +46,15 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         let mut flow = Self {
             theme, fonts, measure, width, height, pages: Vec::new(),
             commands: Vec::new(), y: theme.margin, obstacles: Vec::new(),
-            anchor_pages: HashMap::new(),
+            anchor_pages: HashMap::new(), title: "",
         };
         flow.background();
+        flow
+    }
+
+    pub(super) fn for_document(doc: &'a LoadedDoc, fonts: &'f mut FontSystem) -> Self {
+        let mut flow = Self::new(&doc.theme, fonts);
+        flow.title = &doc.title;
         flow
     }
 
@@ -61,35 +68,81 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         self.height - self.theme.margin
     }
 
-    // Finalize exactly once per page. Checkpoints are taken before finalization,
-    // so restoring a partial page never restores its footer a second time.
-    fn finish_page(&mut self) {
-        if self.theme.page_numbers {
-            const SIZE: f32 = 10.0;
-            const HEIGHT: f32 = 14.0;
-            let number = u64::from(self.theme.page_number_start) + self.pages.len() as u64;
-            let spans = vec![RichSpan::plain(number.to_string())];
-            let width = self.measure.measure(self.fonts, &spans, SIZE, HEIGHT, false);
-            let x = match self.theme.page_number_align {
-                PageNumberAlign::Left => self.theme.margin,
-                PageNumberAlign::Center => (self.width - width) / 2.0,
-                PageNumberAlign::Right => self.width - self.theme.margin - width,
-            };
-            self.commands.push(DrawCmd::RichLine {
-                spans, x_start: x, x_end: x + width,
-                y: self.height - (self.theme.margin + HEIGHT) / 2.0,
-                font_size: SIZE, line_height: HEIGHT,
-                color: self.theme.text_color, rtl: false,
-            });
+    fn page_decoration(
+        &mut self, text: String, align: PageNumberAlign, header: bool, rtl: bool,
+    ) -> Result<(), String> {
+        if text.is_empty() { return Ok(()); }
+        const SIZE: f32 = 10.0;
+        const HEIGHT: f32 = 14.0;
+        let spans = vec![RichSpan::plain(text)];
+        let width = self.measure.measure(self.fonts, &spans, SIZE, HEIGHT, rtl);
+        if width > self.width - 2.0 * self.theme.margin {
+            return Err("Header/footer text exceeds the available page width".into());
         }
-        self.pages.push(std::mem::take(&mut self.commands));
+        let x = match align {
+            PageNumberAlign::Left => self.theme.margin,
+            PageNumberAlign::Center => (self.width - width) / 2.0,
+            PageNumberAlign::Right => self.width - self.theme.margin - width,
+        };
+        let y = if header { (self.theme.margin - HEIGHT) / 2.0 }
+            else { self.height - (self.theme.margin + HEIGHT) / 2.0 };
+        self.commands.push(DrawCmd::RichLine {
+            spans, x_start: x, x_end: x + width, y,
+            font_size: SIZE, line_height: HEIGHT, color: self.theme.text_color, rtl,
+        });
+        Ok(())
     }
 
-    pub(super) fn next_page(&mut self) {
-        self.finish_page();
+    fn decoration_text(&self, template: &str, number: u64) -> String {
+        // Expand placeholders once; a title containing "{page}" stays literal.
+        let page = number.to_string();
+        let mut out = String::new();
+        let mut rest = template;
+        while let Some(index) = rest.find('{') {
+            out.push_str(&rest[..index]);
+            rest = &rest[index..];
+            if let Some(tail) = rest.strip_prefix("{page}") {
+                out.push_str(&page);
+                rest = tail;
+            } else if let Some(tail) = rest.strip_prefix("{title}") {
+                out.push_str(self.title);
+                rest = tail;
+            } else {
+                out.push('{');
+                rest = &rest[1..];
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+
+    // Finalize exactly once per page. Checkpoints are taken before finalization,
+    // so restoring a partial page never restores its decoration a second time.
+    fn finish_page(&mut self) -> Result<(), String> {
+        let number = (if self.theme.page_numbers { u64::from(self.theme.page_number_start) } else { 1 })
+            + self.pages.len() as u64;
+        if let Some(template) = self.theme.page_header.as_deref() {
+            let text = self.decoration_text(template, number);
+            let rtl = detect_rtl(&[RichSpan::plain(&text)], None);
+            self.page_decoration(text, self.theme.page_header_align, true, rtl)?;
+        }
+        if let Some(template) = self.theme.page_footer.as_deref() {
+            let text = self.decoration_text(template, number);
+            let rtl = detect_rtl(&[RichSpan::plain(&text)], None);
+            self.page_decoration(text, self.theme.page_footer_align, false, rtl)?;
+        } else if self.theme.page_numbers {
+            self.page_decoration(number.to_string(), self.theme.page_number_align, false, false)?;
+        }
+        self.pages.push(std::mem::take(&mut self.commands));
+        Ok(())
+    }
+
+    pub(super) fn next_page(&mut self) -> Result<(), String> {
+        self.finish_page()?;
         self.y = self.theme.margin;
         self.obstacles.clear();
         self.background();
+        Ok(())
     }
 
     pub(super) fn ensure_room(&mut self, height: f32) -> Result<(), String> {
@@ -97,7 +150,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             return Err("Content is taller than the available page area".to_string());
         }
         if self.y + height > self.bottom() {
-            self.next_page();
+            self.next_page()?;
         }
         Ok(())
     }
@@ -303,7 +356,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         match block {
             Block::Toc { .. } => return Err("TOC requires pagination resolution".into()),
             Block::PageBreak => {
-                if self.commands.len() > 1 { self.next_page(); }
+                if self.commands.len() > 1 { self.next_page()?; }
             }
             Block::Heading { level, spans, anchor } => {
                 let first_page = self.heading(*level, spans)?;
@@ -357,20 +410,20 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         self.obstacles.clear();
     }
 
-    pub(super) fn finish(mut self) -> Vec<Vec<DrawCmd>> {
-        self.finish_page();
-        self.pages
+    pub(super) fn finish(mut self) -> Result<Vec<Vec<DrawCmd>>, String> {
+        self.finish_page()?;
+        Ok(self.pages)
     }
 }
 
 pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec<Vec<DrawCmd>>, String> {
     doc.theme.validate()?;
     if !validate_references(&doc.blocks)? && !crate::parser::has_toc(&doc.blocks) {
-        let mut flow = PageFlow::new(&doc.theme, font_system);
+        let mut flow = PageFlow::for_document(doc, font_system);
         for block in &doc.blocks {
             flow.push_block(block, &doc.monsters)?;
         }
-        return Ok(flow.finish());
+        return flow.finish();
     }
 
     // Forward references can change line widths and therefore pagination.
@@ -380,7 +433,7 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec
     let initial = if doc.theme.page_numbers { u64::from(doc.theme.page_number_start) } else { 1 };
     let mut known = HashMap::new();
     for _ in 0..MAX_REFERENCE_PASSES {
-        let mut flow = PageFlow::new(&doc.theme, font_system);
+        let mut flow = PageFlow::for_document(doc, font_system);
         for block in &doc.blocks {
             match block {
                 Block::Toc { title, entries, .. } => flow.toc(title, entries, &known, initial)?,
@@ -398,7 +451,7 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec
             }
         }
         if flow.anchor_pages == known {
-            return Ok(flow.finish());
+            return flow.finish();
         }
         known = std::mem::take(&mut flow.anchor_pages);
     }
