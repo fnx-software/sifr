@@ -1,0 +1,7 @@
+[monsters.red_dragon]
+name = "التنين الأحمر البالغ"
+kind = "تنين ضخم — فوضوي شرير"
+ac = 19
+hp = 256
+stats = "STR 27 | DEX 10 | CON 25"
+action = "أنفاس النار: مخروط 60 قدماً..."

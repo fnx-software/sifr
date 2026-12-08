@@ -1,16 +1,18 @@
 mod flow;
+mod incremental;
 mod line_break;
 mod obstacles;
 mod text;
 
 pub use flow::layout_pages;
+pub(crate) use incremental::LayoutCache;
 pub use obstacles::CircleObstacle;
 pub use text::{measure_rich_width, span_attrs};
 pub(crate) use text::prepare_line;
 
 use crate::parser::RichSpan;
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum DrawCmd {
     Rect { x: f32, y: f32, w: f32, h: f32, color: [u8; 3] },
     Circle { cx: f32, cy: f32, r: f32, color: [u8; 3] },

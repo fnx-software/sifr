@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git worktree add --detach "$RUNNER_TEMP/sifr-baseline" 621fd0ce9f450bf79d3acc09d4086ad528530922
+          git worktree add --detach "$RUNNER_TEMP/sifr-baseline" 339462729de41ec209310270d752c1309526d9e3
           git -C "$RUNNER_TEMP/sifr-baseline" rev-parse HEAD
           git rev-parse HEAD
           cargo build --locked --release --manifest-path "$RUNNER_TEMP/sifr-baseline/Cargo.toml" --target-dir "$RUNNER_TEMP/target-baseline"
@@ -44,3 +44,6 @@ jobs:
         run: python3 scripts/verify_pdf_parity.py --baseline "$RUNNER_TEMP/sifr-before" --candidate "$RUNNER_TEMP/sifr-after"
       - name: Compare compile time
         run: python3 scripts/benchmark.py --baseline "$RUNNER_TEMP/sifr-before" --candidate "$RUNNER_TEMP/sifr-after" --runs 5 --profile-candidate
+
+      - name: Benchmark warm incremental layout
+        run: cargo test --locked --release --target-dir "$GITHUB_WORKSPACE/target/benchmark-candidate" --lib layout::incremental::tests::benchmark_tail_edit -- --ignored --nocapture

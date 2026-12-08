@@ -1,0 +1,254 @@
+//! Reuse a prefix of the previous successful layout in a long-lived watch session.
+//! Parsing and rendering still run in full. The session's font database must stay
+//! unchanged; restarting watch is required after adding or changing fonts.
+
+use std::collections::HashMap;
+use cosmic_text::FontSystem;
+use crate::parser::{Block, LoadedDoc, Monster};
+use crate::theme::Theme;
+use super::DrawCmd;
+use super::flow::{FlowCheckpoint, PageFlow};
+
+struct CachedLayout {
+    theme: Theme,
+    monsters: HashMap<String, Monster>,
+    blocks: Vec<Block>,
+    pages: Vec<Vec<DrawCmd>>,
+    checkpoints: Vec<FlowCheckpoint>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ReuseStats {
+    pub(crate) reused_blocks: usize,
+    pub(crate) total_blocks: usize,
+    pub(crate) reused_pages: usize,
+}
+
+/// Keep only the last successful layout. No disk cache or global state.
+/// Exact structural equality, not a hash, determines reuse.
+#[derive(Default)]
+pub(crate) struct LayoutCache {
+    previous: Option<CachedLayout>,
+}
+
+impl LayoutCache {
+    pub(crate) fn update(
+        &mut self, doc: &LoadedDoc, fonts: &mut FontSystem,
+    ) -> Result<(&[Vec<DrawCmd>], ReuseStats), String> {
+        doc.theme.validate()?;
+
+        // All theme/data changes conservatively invalidate every checkpoint.
+        // A stable font database is maintained by the calling watch process.
+        let reusable = self.previous.as_ref().filter(|previous| {
+            previous.theme == doc.theme && previous.monsters == doc.monsters
+        });
+        let common = reusable.map_or(0, |previous| {
+            previous.blocks.iter().zip(&doc.blocks)
+                .take_while(|(old, new)| old == new).count()
+        });
+
+        if reusable.is_some_and(|previous| {
+            common == doc.blocks.len() && common == previous.blocks.len()
+        }) {
+            let previous = self.previous.as_ref().expect("checked above");
+            return Ok((&previous.pages, ReuseStats {
+                reused_blocks: common,
+                total_blocks: common,
+                reused_pages: previous.pages.len(),
+            }));
+        }
+
+        let mut flow = PageFlow::new(&doc.theme, fonts);
+        let mut checkpoints = Vec::new();
+        let mut stats = ReuseStats {
+            total_blocks: doc.blocks.len(),
+            ..ReuseStats::default()
+        };
+        if let Some(previous) = reusable {
+            // Fall back to the nearest safe earlier block boundary when a
+            // changed block is inside a float or a partially laid out page.
+            if let Some(checkpoint) = previous.checkpoints.iter().rev()
+                .find(|checkpoint| checkpoint.blocks <= common).copied()
+            {
+                flow.restore(&previous.pages, checkpoint);
+                stats.reused_blocks = checkpoint.blocks;
+                stats.reused_pages = checkpoint.finished_pages;
+                checkpoints.extend(previous.checkpoints.iter()
+                    .take_while(|entry| entry.blocks <= checkpoint.blocks).copied());
+            }
+        }
+        if checkpoints.is_empty() {
+            checkpoints.push(flow.checkpoint(0).expect("empty flow is a safe checkpoint"));
+        }
+
+        for (index, block) in doc.blocks.iter().enumerate().skip(stats.reused_blocks) {
+            flow.push_block(block, &doc.monsters)?;
+            if let Some(checkpoint) = flow.checkpoint(index + 1) {
+                checkpoints.push(checkpoint);
+            }
+        }
+
+        // Commit only after successful layout. Failed edits retain the old
+        // valid checkpoint set so the next corrected edit can still reuse it.
+        self.previous = Some(CachedLayout {
+            theme: doc.theme.clone(),
+            monsters: doc.monsters.clone(),
+            blocks: doc.blocks.clone(),
+            pages: flow.finish(),
+            checkpoints,
+        });
+        Ok((&self.previous.as_ref().expect("stored above").pages, stats))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::layout_pages;
+    use crate::parser::RichSpan;
+
+    fn paragraph(text: impl Into<String>) -> Block {
+        Block::Paragraph(vec![RichSpan::plain(text)])
+    }
+
+    fn document(blocks: Vec<Block>) -> LoadedDoc {
+        LoadedDoc {
+            title: "Incremental test".into(),
+            theme: Theme::default(),
+            monsters: HashMap::new(),
+            blocks,
+            watched_files: Vec::new(),
+        }
+    }
+
+    fn assert_parity(
+        cache: &mut LayoutCache, doc: &LoadedDoc, fonts: &mut FontSystem,
+    ) -> ReuseStats {
+        let expected = layout_pages(doc, fonts).unwrap();
+        let (actual, stats) = cache.update(doc, fonts).unwrap();
+        assert_eq!(actual, expected.as_slice());
+        stats
+    }
+
+    #[test]
+    fn unchanged_and_tail_edits_reuse_exact_prefix() {
+        let mut fonts = FontSystem::new();
+        let mut cache = LayoutCache::default();
+        let mut doc = document(vec![
+            paragraph("First page with Arabic العربية and English."),
+            Block::PageBreak,
+            paragraph("Second page"),
+            paragraph("Old tail"),
+        ]);
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
+        let same = assert_parity(&mut cache, &doc, &mut fonts);
+        assert_eq!(same.reused_blocks, 4);
+        assert_eq!(same.reused_pages, 2);
+        doc.blocks[3] = paragraph("New tail with نص عربي");
+        let stats = assert_parity(&mut cache, &doc, &mut fonts);
+        assert_eq!(stats.reused_blocks, 3);
+        assert_eq!(stats.reused_pages, 1);
+    }
+
+    #[test]
+    fn insert_delete_and_first_block_edit_match_full_layout() {
+        let mut fonts = FontSystem::new();
+        let mut cache = LayoutCache::default();
+        let mut doc = document((0..80).map(|i| {
+            paragraph(format!("Paragraph {i}. English and العربية."))
+        }).collect());
+        assert_parity(&mut cache, &doc, &mut fonts);
+        doc.blocks.insert(50, paragraph("Inserted paragraph"));
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 50);
+        doc.blocks.remove(50);
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 50);
+        doc.blocks.truncate(30);
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 30);
+        doc.blocks[0] = paragraph("Changed at the beginning");
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
+        doc.blocks.clear();
+        assert_parity(&mut cache, &doc, &mut fonts);
+    }
+
+    #[test]
+    fn float_forces_reflow_from_safe_checkpoint() {
+        let mut fonts = FontSystem::new();
+        let mut cache = LayoutCache::default();
+        let mut doc = document(vec![
+            paragraph("Before the float"),
+            Block::Circle { cx: 170.0, cy: 140.0, r: 50.0, pad: 10.0 },
+            paragraph("A paragraph wrapping around the circle."),
+            paragraph("Old text by the circle"),
+            Block::PageBreak,
+            paragraph("Old final page"),
+        ]);
+        assert_parity(&mut cache, &doc, &mut fonts);
+        doc.blocks[3] = paragraph("New text around the obstacle");
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 1);
+        doc.blocks[5] = paragraph("New final page");
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 5);
+    }
+
+    #[test]
+    fn theme_and_data_changes_invalidate_all_checkpoints() {
+        let mut fonts = FontSystem::new();
+        let mut cache = LayoutCache::default();
+        let mut doc = document(vec![paragraph("Introduction"), Block::StatBlock { id: "dragon".into() }]);
+        doc.monsters.insert("dragon".into(), Monster {
+            name: "Dragon".into(), kind: "Monster".into(), ac: 10, hp: 30,
+            stats: "STR 12".into(), action: "Breathe fire".into(),
+        });
+        assert_parity(&mut cache, &doc, &mut fonts);
+        doc.theme.margin += 5.0;
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
+        doc.monsters.get_mut("dragon").unwrap().hp += 20;
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
+        doc.theme.dir = Some("rtl".into());
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
+    }
+
+    #[test]
+    fn failed_layout_preserves_previous_good_cache() {
+        let mut fonts = FontSystem::new();
+        let mut cache = LayoutCache::default();
+        let mut doc = document(vec![paragraph("Keep this"), paragraph("Original")]);
+        assert_parity(&mut cache, &doc, &mut fonts);
+        doc.blocks[1] = Block::Image {
+            path: "unsupported.png".into(), alt: "Image".into(), width: None, caption: None,
+        };
+        assert!(cache.update(&doc, &mut fonts).is_err());
+        doc.blocks[1] = paragraph("Recovered");
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 1);
+    }
+
+    #[test]
+    #[ignore = "informational release benchmark; run explicitly"]
+    fn benchmark_tail_edit() {
+        use std::time::Instant;
+        let mut fonts = FontSystem::new();
+        let mut cache = LayoutCache::default();
+        let mut doc = document((0..240).map(|i| {
+            paragraph(format!("Section {i}. {}", "The reader studies a manuscript in an old library. يقرأ الباحث المخطوطات العربية والإنجليزية. ".repeat(5)))
+        }).collect());
+        assert_parity(&mut cache, &doc, &mut fonts);
+        let mut full = Vec::new();
+        let mut incremental = Vec::new();
+        for i in 0..5 {
+            let last = doc.blocks.len() - 1;
+            doc.blocks[last] = paragraph(format!("Updated final paragraph {i}: العربية English 123."));
+            let start = Instant::now();
+            let expected = layout_pages(&doc, &mut fonts).unwrap();
+            full.push(start.elapsed().as_secs_f64() * 1000.0);
+            let start = Instant::now();
+            let (actual, stats) = cache.update(&doc, &mut fonts).unwrap();
+            incremental.push(start.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(actual, expected.as_slice());
+            assert_eq!(stats.reused_blocks, last);
+            println!("tail edit {i}: reused_blocks={}/{} reused_pages={}", stats.reused_blocks, stats.total_blocks, stats.reused_pages);
+        }
+        full.sort_by(f64::total_cmp);
+        incremental.sort_by(f64::total_cmp);
+        println!("incremental-layout full_median_ms={:.3} incremental_median_ms={:.3} speedup={:.2}x",
+            full[2], incremental[2], full[2] / incremental[2]);
+    }
+}

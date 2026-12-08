@@ -76,7 +76,7 @@ cargo build --release
 
 @StatBlock(id="red_dragon")
 
-*انظر صفحة \ref{dragon-details}*
+_بطاقة وصف التنين الأحمر._
 ```
 
 ### 2. ملف `theme.toml`:
@@ -120,6 +120,8 @@ sifr watch book.sifr -f pdf
 ```
 
 ---
+
+**ملاحظة:** الإحالات إلى الصفحات مثل `\ref{dragon-details}`، وتعريف المراجع وأرقام الصفحات التلقائية، ما زالت ضمن خارطة الطريق وليست جزءًا من الصيغة المدعومة حاليًا. المثال أعلاه وملفات `example/` يستخدمان الميزات المنفذة فقط.
 
 ## 📚 صيغة Sifr
 
@@ -332,3 +334,52 @@ The parity script requires `pdftotext` and `pdftoppm`. It normalizes extracted
 whitespace and allows a small raster rounding tolerance. It is not exhaustive
 Unicode, accessibility, or print conformance testing. Do not claim a speedup
 or full parity until the new gates pass.
+
+### Incremental layout in watch mode
+
+```bash
+sifr watch example/book.sifr -f pdf --timings
+sifr watch example/book.sifr -f pdf --timings --full-layout
+```
+
+PDF and PNG watch sessions keep the last successful layout in memory.
+The engine compares parsed blocks exactly, restores the latest safe checkpoint
+before the first changed block, and reflows the remaining suffix. Checkpoints
+record page and command counts and cursor position, rather than copying every
+intermediate page. Checkpoints are recorded only when no float is active.
+Theme or data changes invalidate the entire cache. Failed layout attempts
+preserve the last valid cache. Restart watch when system or custom fonts change.
+
+With `--timings`, `sifr-layout reused_blocks=... total_blocks=... reused_pages=...`
+reports the reused prefix. Use `--full-layout` to disable reuse for comparison
+or troubleshooting. A standalone `compile` does not retain previous state.
+
+This is an incremental **layout** milestone, not incremental parsing or
+incremental PDF/PNG serialization. The whole document is still read and
+parsed, and the complete output is still rendered and written. No persistent
+cache or arbitrary mid-paragraph reuse is introduced.
+
+Run the informational release benchmark:
+
+```bash
+cargo test --locked --release --lib layout::incremental::tests::benchmark_tail_edit -- --ignored --nocapture
+```
+
+It measures warm full-layout versus cached-layout medians for repeated tail
+edits, while asserting identical drawing commands. It does not measure
+watch polling latency or end-to-end PDF writing time.
+
+#### Verified warm-layout benchmark (1d37e02)
+
+| Environment | Full layout median | Incremental layout median | Speedup |
+|---|---:|---:|---:|
+| macOS (project owner) | 62.786 ms | 0.855 ms | 73.42x |
+| Linux (GitHub Actions) | 74.660 ms | 0.295 ms | 253.04x |
+
+All five edits reused 239 of 240 blocks and 43 completed pages, with identical
+drawing commands. These timings measure a tail edit in an already-running layout
+session, not cold compilation, full PDF export, or watch polling/debounce latency.
+[Linux benchmark](https://github.com/fnx-software/sifr/actions/runs/48122447494).
+
+The checked-in quickstart example now contains its data and theme dependencies.
+Cross-reference and page-number syntax remains on the roadmap.
