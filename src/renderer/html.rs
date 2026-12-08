@@ -103,6 +103,14 @@ pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
 .sifr-accordion {{ clear: both; background: {card}; padding: 0.8em 1em; margin-block: 1em; }}
 .sifr-accordion summary {{ cursor: pointer; font-weight: bold; }}
 .sifr-accordion summary:focus-visible {{ outline: 2px solid {acc}; outline-offset: 4px; }}
+.sifr-tabs {{ clear: both; margin-block: 1em; border: 1px solid {acc}; padding: 0.8em; min-width: 0; }}
+.sifr-tab-row {{ display: flex; flex-wrap: wrap; gap: 0.35em; }}
+.sifr-tab-choice {{ position: absolute; width: 1px; height: 1px; opacity: 0; }}
+.sifr-tab-choice + label {{ background: {card}; color: {fg}; padding: 0.5em 0.8em; cursor: pointer; order: 0; }}
+.sifr-tab-choice:checked + label {{ border-bottom: 3px solid {acc}; font-weight: bold; }}
+.sifr-tab-choice:focus-visible + label {{ outline: 2px solid {acc}; outline-offset: 2px; }}
+.sifr-tab-panel {{ flex: 0 0 100%; order: 1; overflow-wrap: anywhere; }}
+.sifr-tab-choice:not(:checked) + label + .sifr-tab-panel {{ display: none; }}
 .sifr-chart {{ clear: both; text-align: start; }}
 .sifr-chart figcaption {{ color: {fg}; font-weight: bold; font-size: 1.05em; }}
 .sifr-bar-track {{ background: {card}; height: 0.7em; margin-block-start: 0.3em; }}
@@ -195,6 +203,7 @@ del {{
 pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>, anchor_paths: Option<&HashMap<String, String>>, interactive: bool) -> String {
     let mut body = String::new();
     let mut active_list: Option<bool> = None;
+    let mut tab_group = 0usize;
     
     let close_list = |active: &mut Option<bool>, out: &mut String| {
         if let Some(ordered) = active.take() {
@@ -273,6 +282,36 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         } else {
                             body.push_str(&format!("<section class=\"sifr-accordion\"><h3 dir=\"{title_dir}\">{title}</h3><p dir=\"{text_dir}\">{body_text}</p></section>\n"));
                         }
+                    }
+                    Block::Tabs(spec) => {
+                        let title = esc_xml(&spec.title);
+                        tab_group += 1;
+                        // Use native radio semantics: no JavaScript or fake ARIA
+                        // tab roles. IDs include a reserved prefix and are checked
+                        // against author anchors below.
+                        let mut group = format!("sifr-tabs-{tab_group}");
+                        while blocks.iter().any(|block| matches!(block,
+                            Block::Heading { anchor: Some(id), .. } if id.starts_with(&format!("{group}-")))) {
+                            group.push_str("-x");
+                        }
+                        if interactive {
+                            body.push_str(&format!("<fieldset class=\"sifr-tabs\"><legend>{title}</legend><div class=\"sifr-tab-row\">\n"));
+                        } else {
+                            body.push_str(&format!("<section class=\"sifr-tabs\"><h3>{title}</h3>\n"));
+                        }
+                        for (index, panel) in spec.panels.iter().enumerate() {
+                            let label = esc_xml(&panel.title);
+                            let text = spans_to_html(&panel.spans, anchor_paths);
+                            let dir = if crate::parser::detect_rtl(&panel.spans, forced_dir) { "rtl" } else { "ltr" };
+                            if interactive {
+                                let checked = if index == spec.selected { " checked" } else { "" };
+                                let id = format!("{group}-{index}");
+                                body.push_str(&format!("<input class=\"sifr-tab-choice\" type=\"radio\" id=\"{id}\" name=\"{group}\" aria-controls=\"{id}-panel\"{checked}/><label for=\"{id}\">{label}</label><div class=\"sifr-tab-panel\" id=\"{id}-panel\" dir=\"{dir}\"><p>{text}</p></div>\n"));
+                            } else {
+                                body.push_str(&format!("<h4>{label}</h4><p dir=\"{dir}\">{text}</p>\n"));
+                            }
+                        }
+                        body.push_str(if interactive { "</div></fieldset>\n" } else { "</section>\n" });
                     }
                     Block::BarChart(chart) => {
                         body.push_str(&format!("<figure class=\"sifr-chart\"><figcaption>{}</figcaption><table><tbody>\n", esc_xml(&chart.title)));
@@ -433,6 +472,7 @@ pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> 
             Block::Place(spec) => spec.validate()?,
             Block::SideNote(spec) => spec.validate()?,
             Block::Accordion(spec) => spec.validate()?,
+            Block::Tabs(spec) => spec.validate()?,
             Block::BarChart(chart) => chart.validate()?,
             Block::Image { .. } if !allow_images =>
                 return Err("EPUB image packaging is not supported yet".to_string()),

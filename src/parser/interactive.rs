@@ -105,3 +105,63 @@ pub(super) fn parse_chart(raw: &str, lines: &[&str], index: &mut usize) -> Resul
     }
     Err("Unclosed chart; expected @endchart".into())
 }
+
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TabSet {
+    pub title: String,
+    pub selected: usize,
+    pub panels: Vec<AccordionSpec>,
+}
+
+impl TabSet {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if self.title.trim().is_empty() || self.title.len() > 256 || self.title.chars().any(char::is_control)
+            || !(2..=8).contains(&self.panels.len()) || self.selected >= self.panels.len() {
+            return Err("Tabs require a title, 2–8 panels and a valid 1-based selected panel".into());
+        }
+        let mut labels = std::collections::HashSet::new();
+        for panel in &self.panels {
+            panel.validate()?;
+            if !labels.insert(panel.title.as_str()) { return Err("Duplicate tab label".into()); }
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn parse_tabs(raw: &str, lines: &[&str], index: &mut usize) -> Result<Block, String> {
+    let mut spec = TabSet { title: String::new(), selected: 0, panels: Vec::new() };
+    for (key, value) in settings(raw)? {
+        match key {
+            "title" => spec.title = value.to_owned(),
+            "selected" => spec.selected = value.parse::<usize>().ok().and_then(|n| n.checked_sub(1))
+                .ok_or("Tab selection must be a positive integer")?,
+            _ => return Err(format!("Unknown tabs setting: {key}")),
+        }
+    }
+    *index += 1;
+    while *index < lines.len() {
+        let line = lines[*index].trim();
+        if line == "@endtabs" {
+            spec.validate()?;
+            return Ok(Block::Tabs(spec));
+        }
+        if let Some(raw) = line.strip_prefix("@tab[").and_then(|s| s.strip_suffix(']')) {
+            if spec.panels.len() == 8 { return Err("Too many tabs".into()); }
+            let mut panel = AccordionSpec { title: String::new(), spans: Vec::new(), open: false };
+            for (key, value) in settings(raw)? {
+                match key {
+                    "label" => panel.title = value.to_owned(),
+                    "text" => panel.spans = parse_inline_spans(value),
+                    _ => return Err(format!("Unknown tab setting: {key}")),
+                }
+            }
+            panel.validate()?;
+            spec.panels.push(panel);
+        } else if !line.is_empty() && !line.starts_with("//") {
+            return Err("Expected @tab[label=...,text=...] or @endtabs".into());
+        }
+        *index += 1;
+    }
+    Err("Unclosed tabs; expected @endtabs".into())
+}

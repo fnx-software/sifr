@@ -161,6 +161,7 @@ pub(super) fn expand_notes(blocks: &mut Vec<Block>) -> Result<(), String> {
             }
             Block::Heading { spans, .. } => reject_marker(spans)?,
             Block::Accordion(spec) => reject_marker(&spec.spans)?,
+            Block::Tabs(spec) => { for panel in &spec.panels { reject_marker(&panel.spans)?; } }
             Block::Grid(grid) => { for cell in &grid.cells { reject_marker(cell)?; } }
             Block::Table { headers, rows } => { for cell in headers.iter().chain(rows.iter().flatten()) { reject_marker(cell)?; } }
             Block::Place(spec) => reject_marker(&spec.spans)?,

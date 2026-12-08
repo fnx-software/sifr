@@ -1,0 +1,13 @@
+@page[dir=auto,paragraph_dir=auto]
+# Interactive tabs
+
+@tabs[title=Languages,selected=2]
+@tab[label=English,text=English panel content.]
+@tab[label=العربية,text=المحتوى العربي الكامل.]
+@tab[label=French,text=Contenu français.]
+@endtabs
+
+@tabs[title=Additional details]
+@tab[label=One,text=First detail.]
+@tab[label=Two,text=Second detail.]
+@endtabs

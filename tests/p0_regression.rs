@@ -1349,3 +1349,34 @@ fn docx_embeds_raster_images_and_rejects_unsupported_shape_without_data_loss() {
     assert!(!compile(&bad, "docx", &output).status.success());
     assert_eq!(fs::read(&output).unwrap(), before);
 }
+
+
+#[test]
+fn tab_sets_have_unique_native_controls_and_static_fallbacks() {
+    use std::io::Read;
+    let f = Fixture::new();
+    let p = f.write("tabs.sifr", include_str!("../example/tabs.sifr"));
+    for format in ["pdf","png","html","epub","docx"] {
+        let out = f.0.join(format!("tabs.{format}"));
+        let result = compile(&p, format, &out);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            let html = fs::read_to_string(out).unwrap();
+            assert_eq!(html.matches("type=\"radio\"").count(), 5);
+            assert_eq!(html.matches(" checked/").count(), 2);
+            assert!(html.contains("name=\"sifr-tabs-1\""));
+            assert!(html.contains("name=\"sifr-tabs-2\""));
+            assert!(!html.contains("<script"));
+        } else if format == "epub" || format == "docx" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(out).unwrap()).unwrap();
+            let mut text = String::new();
+            zip.by_name(if format == "epub" { "OEBPS/chapter_1.xhtml" } else { "word/document.xml" }).unwrap().read_to_string(&mut text).unwrap();
+            for panel in ["English panel content.", "المحتوى العربي الكامل.", "Contenu français.", "Second detail."] {
+                assert!(text.contains(panel), "{format}: {panel}");
+            }
+            assert!(!text.contains("type=\"radio\""));
+        }
+    }
+    let invalid = f.write("invalid.sifr", "@tabs[title=Invalid,selected=3]\n@tab[label=A,text=Alpha]\n@tab[label=B,text=Beta]\n@endtabs\n");
+    assert!(load_document(&invalid, &PluginRegistry::new()).is_err());
+}

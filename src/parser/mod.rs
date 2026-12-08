@@ -6,7 +6,7 @@ mod publication;
 pub use publication::Publication;
 mod layout_directives;
 mod interactive;
-pub use interactive::{AccordionSpec, BarChart, BarDatum};
+pub use interactive::{AccordionSpec, BarChart, BarDatum, TabSet};
 pub use layout_directives::{FloatShape, FloatSide, FloatSpec, GridSpec, PlaceSpec, SideNoteSpec};
 mod references;
 mod toc;
@@ -87,6 +87,7 @@ pub enum Block {
     NotesPlaceholder { title: String },
     Index { title: String, entries: Vec<TocEntry> },
     Accordion(AccordionSpec),
+    Tabs(TabSet),
     BarChart(BarChart),
     Component { name: String, params: HashMap<String, String> },
     FullBleed { path: String, alt: String },
@@ -220,6 +221,7 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
             Block::Place(spec) => spec.validate()?,
             Block::SideNote(spec) => spec.validate()?,
             Block::Accordion(spec) => spec.validate()?,
+            Block::Tabs(spec) => spec.validate()?,
             Block::BarChart(chart) => chart.validate()?,
             Block::StatBlock { id } if !monsters.contains_key(id) => {
                 return Err(format!("Unknown StatBlock ID: {id}"));

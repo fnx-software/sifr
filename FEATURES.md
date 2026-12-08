@@ -225,3 +225,6 @@
 ## v0.9 editable exports
 
 - [~] Native editable DOCX subset: bilingual text, headings, tables, local raster images, internal/external links, notes and subject index, metadata and reflow fallbacks. Rust/package/LibreOffice verification pending. Word visual QA required.
+- [x] ef302b6: 85 Rust tests, HTML/PDF preview integration and six EPUBCheck fixtures passed on Linux.
+- [x] 049fa21: 87 Rust tests pass, including DOCX editable content, embedded images and failure preservation. Independent Word rendering pending.
+- [~] Native CSS/radio tab groups with complete static fallbacks, no author runtime; CI pending.

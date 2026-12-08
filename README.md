@@ -538,3 +538,6 @@ Use `Text[^source]` and a one-line definition `[^source]: **Source information**
 ### Editable Word export (v0.9 development)
 
 `target/release/sifr compile example/editable.sifr -f docx` produces a native OOXML Word document with editable paragraphs, styled headings, rich text, tables, embedded PNG/JPEG, external and internal links, page breaks, basic columns, metadata, and expanded interactive blocks. The print geometry is intentionally reflowable: lists use literal markers, positioned text and notes reflow, chart values become tables, and full-bleed images become inline images. Numeric fixed-page references and decorative circle/rectangle floats are rejected. Print-only marks, bleed and running header/footer/page-number settings are not reproduced. This is not PDF-to-Word visual parity. Structural package checks and an independent LibreOffice opening smoke test are provided.
+
+
+`@tabs[title=Languages,selected=2]` starts a group of 2–8 `@tab[label=English,text=Content]` panels terminated by `@endtabs`. HTML uses native keyboard-operable radio controls styled as tabs, without JavaScript. PDF/PNG/EPUB/DOCX render every panel in order. See `example/tabs.sifr`.

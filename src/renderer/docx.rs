@@ -220,6 +220,14 @@ impl<'a> Builder<'a> {
                 result.push_str(&self.paragraph(&spec.spans, "Normal", None)?);
                 Ok(result)
             }
+            Block::Tabs(spec) => {
+                let mut result = self.paragraph(&[RichSpan::plain(&spec.title)], "Heading3", None)?;
+                for panel in &spec.panels {
+                    result.push_str(&self.paragraph(&[RichSpan::plain(&panel.title)], "Heading4", None)?);
+                    result.push_str(&self.paragraph(&panel.spans, "Normal", None)?);
+                }
+                Ok(result)
+            }
             Block::BarChart(chart) => {
                 let mut rows = Vec::new();
                 rows.push(vec![vec![RichSpan::plain(&chart.title)], vec![RichSpan::plain(&chart.unit)]]);
