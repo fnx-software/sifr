@@ -1,0 +1,7 @@
+schema = 1
+id = "rpg"
+title = "Tabletop RPG / D&D-style"
+description = "Original two-column adventure and reusable creature cards"
+entry = "main.sifr"
+formats = ["pdf","html","epub"]
+files = ["data.toml","main.sifr","theme.toml"]

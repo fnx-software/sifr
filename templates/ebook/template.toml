@@ -1,0 +1,7 @@
+schema = 1
+id = "ebook"
+title = "Ebook"
+description = "Reflowable EPUB chapters, metadata and navigation"
+entry = "main.sifr"
+formats = ["epub","pdf"]
+files = ["data.toml","main.sifr","theme.toml"]

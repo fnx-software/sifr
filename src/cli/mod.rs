@@ -17,6 +17,16 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
+    /// List built-in starter templates and their advertised formats.
+    Templates,
+    /// Create a project in a new directory from a built-in or local template.
+    New {
+        directory: PathBuf,
+        #[arg(long, conflicts_with = "template_dir")]
+        template: Option<String>,
+        #[arg(long, conflicts_with = "template")]
+        template_dir: Option<PathBuf>,
+    },
     /// Validate a real export in a disposable directory; leave the project unchanged.
     Check {
         input: PathBuf,
@@ -175,7 +185,7 @@ pub fn run() {
     let cli = Cli::parse();
     let format = match &cli.command {
         Commands::Compile { format, .. } | Commands::Watch { format, .. } | Commands::Check { format, .. } => *format,
-        Commands::Preview { .. } => OutputFormat::Html,
+        Commands::Preview { .. } | Commands::Templates | Commands::New { .. } => OutputFormat::Html,
     };
     let mut font_system = matches!(format, OutputFormat::Pdf | OutputFormat::Png).then(|| {
         let mut fonts = FontSystem::new();
@@ -190,6 +200,25 @@ pub fn run() {
     }
     
     match cli.command {
+        Commands::Templates => {
+            match crate::templates::list() {
+                Ok(templates) => for template in templates {
+                    println!("{} [{}] — {}: {}", template.id, template.formats.join(", "),
+                        template.title, template.description);
+                },
+                Err(error) => { eprintln!("Templates: {error}"); std::process::exit(1); }
+            }
+        }
+        Commands::New { directory, template, template_dir } => {
+            let result = match template_dir {
+                Some(source) => crate::templates::create_local(&source, &directory),
+                None => crate::templates::create_builtin(template.as_deref().unwrap_or("novel"), &directory),
+            };
+            match result {
+                Ok(entry) => println!("Created project: {}", entry.display()),
+                Err(error) => { eprintln!("New project: {error}"); std::process::exit(1); }
+            }
+        }
         Commands::Check { input, format } => {
             let result = (|| {
                 let temporary = check::CheckDirectory::new()?;

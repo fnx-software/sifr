@@ -28,3 +28,8 @@ Do not attempt full Adobe InDesign parity as the first stable release. Prioritiz
 5. Additional drop/inner shadows, glows, gradients and decorative effects only with actual demand.
 
 These are priorities, not implemented claims. Do not build IDML import, complete desktop-publishing parity, or arbitrary effects until core use cases prove the need.
+
+
+## Templates
+
+Templates are data packs, not engine plugins. The Rust `templates` module only lists, validates and copies explicit source files. Compilation is unchanged. Studio must reuse the public list/create functions. One schema, no per-domain parser or renderer, no remote execution or automatic dependency installation. Domain-specific calculation, assessment and game runtime remain outside this copy layer. See [templates](templates.md).

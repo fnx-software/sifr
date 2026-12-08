@@ -1,0 +1,7 @@
+schema = 1
+id = "novel"
+title = "Novel"
+description = "Chapter-based Arabic/English print and ebook manuscript"
+entry = "main.sifr"
+formats = ["pdf","epub","docx"]
+files = ["chapters/01.sifr","chapters/02.sifr","data.toml","main.sifr","theme.toml"]

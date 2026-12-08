@@ -1,0 +1,23 @@
+@theme(theme.toml)
+
+# Mathematics practice
+
+## Algebra
+
+1. Solve x + 5 = 12.
+2. Solve 3x = 21.
+3. Simplify x² + 2x + x².
+
+---
+
+## Values
+
+| x | 2x | x² |
+|---|---|---|
+| 1 | 2 | 1 |
+| 2 | 4 | 4 |
+| 3 | 6 | 9 |
+
+## Explanation
+
+@accordion[title=Review,text=Apply the same operation to both sides of an equation.]

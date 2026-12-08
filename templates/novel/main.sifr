@@ -1,0 +1,18 @@
+@theme(theme.toml)
+@data(data.toml)
+
+# The Lantern Archive
+
+_A novel by Your Name_
+
+@pagebreak
+
+@toc[title=Contents,depth=1]
+
+@pagebreak
+
+@include(chapters/01.sifr)
+
+@pagebreak
+
+@include(chapters/02.sifr)

@@ -1,0 +1,22 @@
+@theme(theme.toml)
+
+# The Hidden Gate {#start}
+
+@toc[title=Scenes,depth=2]
+
+## Scene 1 — The crossroads {#crossroads}
+
+You find two roads leading into the forest.
+
+- To explore the river, turn to Scene 2.
+- To explore the tower, turn to Scene 3.
+
+## Scene 2 — The river {#river}
+
+You discover a small boat. The adventure continues here.
+
+## Scene 3 — The tower {#tower}
+
+You find a strange symbol on the door.
+
+@accordion[title=Optional clue,text=The symbol resembles a key.]

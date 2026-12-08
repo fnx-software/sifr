@@ -1,0 +1,7 @@
+schema = 1
+id = "invoice"
+title = "Invoice"
+description = "Editable invoice document, not accounting or tax calculation software"
+entry = "main.sifr"
+formats = ["pdf","html","docx"]
+files = ["main.sifr","theme.toml"]

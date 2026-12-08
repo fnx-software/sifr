@@ -1,0 +1,7 @@
+schema = 1
+id = "interactive-book"
+title = "Interactive book"
+description = "HTML-first learning book with tabs, disclosures and static fallbacks"
+entry = "main.sifr"
+formats = ["html","pdf","epub"]
+files = ["main.sifr","theme.toml"]

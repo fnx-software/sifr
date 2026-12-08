@@ -553,3 +553,8 @@ The branch `release/v1.0-rc` uses version `1.0.0-rc.1`. `sifr check example/edit
 ### Document effects
 
 Optional `[effects.text_shadow]` and `[effects.box_shadow]` theme tables provide offset, blur, RGB color and opacity. See `example/effects.toml`, `example/effects.sifr` and [effects](docs/effects.md). PDF and PNG share a bounded soft-shadow raster pass; the foreground remains vector text in PDF. Box shadows apply only to grid/component cards, stat blocks and positioned text frames. HTML uses CSS; EPUB and DOCX preserve editable/readable content without decorative shadows. No effect is enabled by default. Sifr Studio will use Rust + Tauri, not Flutter; see [architecture](docs/architecture.md) and [Studio](docs/studio.md).
+
+
+### Starter templates
+
+Use `sifr templates`, `sifr new my-book --template novel`, then `sifr compile my-book/main.sifr -f pdf`. Eleven embedded starter packs use the existing source/theme/data syntax. Reuse a local template with `sifr new another-book --template-dir my-book`. No remote registry, overwrite or second renderer. See [template guide](docs/templates.md).

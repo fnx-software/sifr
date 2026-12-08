@@ -1,0 +1,22 @@
+@theme(theme.toml)
+
+# Your Project
+
+A short introduction to your organization or product.
+
+## About
+
+Write a clear explanation of what you offer.
+
+@grid[columns=2,gap=16]
+@cell **Services** — Describe your work.
+@cell **Resources** — Describe your resources.
+@endgrid
+
+## Frequently asked questions
+
+@accordion[title=How can I learn more?,text=Contact us for further information.]
+
+## Contact
+
+[Email us](mailto:hello@example.com)

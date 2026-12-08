@@ -1,0 +1,7 @@
+schema = 1
+id = "math"
+title = "Math worksheet"
+description = "Plain Unicode mathematics and tables; no formula layout or symbolic solver"
+entry = "main.sifr"
+formats = ["pdf","docx","html"]
+files = ["main.sifr","theme.toml"]

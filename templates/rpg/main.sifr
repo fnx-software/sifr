@@ -1,0 +1,27 @@
+@theme(theme.toml)
+@data(data.toml)
+
+# The Forgotten Vault {#vault}
+
+An original tabletop adventure. Read the introduction, explore the vault, and adapt encounters for your group.
+
+## Adventure hook
+
+A locked door hides an ancient map. The party must earn the archivist's trust.
+
+## Encounter
+
+@StatBlock(id="guardian")
+
+## Treasure
+
+| Item | Value |
+|---|---|
+| Old key | 10 gold |
+| Map | 25 gold |
+
+@component[reward]{name="Silver Lantern",value="40 gold"}
+
+## GM notes
+
+@accordion[title=Secret,text=The lantern reveals a hidden inscription.]

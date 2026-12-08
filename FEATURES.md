@@ -1,6 +1,6 @@
 # Sifr — Current feature and release status
 
-Version: **1.0.0-rc.1** (candidate, not stable). The accepted base at `74b5143` has 92 Rust regression tests passing on the user's macOS machine; Linux Rust CI, publishing checks and LibreOffice checks passed. Cross-platform release candidate jobs must be checked on the exact release commit. This branch adds optional shadows; its new tests and visual verification are pending. Historical implementation details and benchmark results remain in [CHANGELOG](CHANGELOG.md), commit history and Actions. This matrix replaces the superseded historical checklists.
+Version: **1.0.0-rc.1** (candidate, not stable). The accepted base at `74b5143` has 92 Rust regression tests passing on the user's macOS machine; Linux Rust CI, publishing checks and LibreOffice checks passed. Cross-platform release candidate jobs must be checked on the exact release commit. Document effects at `2b67bed` passed 96 Rust tests, independent shadow verification, publishing/benchmark/Word CI, and the user's macOS visual and text checks. This branch adds starter templates; new tests are pending. Historical implementation details and benchmark results remain in [CHANGELOG](CHANGELOG.md), commit history and Actions. This matrix replaces the superseded historical checklists.
 
 ## Engine capability matrix
 
@@ -19,7 +19,8 @@ Version: **1.0.0-rc.1** (candidate, not stable). The accepted base at `74b5143` 
 | Preview | Local HTML/PDF preview, dependency refresh, last-good state, incremental layout where safe | Trusted local source only; not a public server or privileged document editor |
 | Safety and performance | Exclusive staged outputs, dependency collision checks, bounded measurement cache, adaptive line fitting, glyph batching, warm layout checkpoints, timing and benchmarks | Multi-file PNG publication is not a transaction; incremental parsing/rendering and broad visual/performance QA remain |
 | Release tooling | Real-export check, deterministic packaging for identical inputs, checksums, independent validators | Stable version/tag and full cross-platform gate not approved |
-| Effects (development) | Optional soft text/card shadows in PDF/PNG/HTML, shared paint mask, no new Cargo dependencies | CI and visual QA pending; one global shadow of each kind, no spread, inner shadow or per-object style |
+| Effects | Optional soft text/card shadows in PDF/PNG/HTML, shared paint mask, no new Cargo dependencies | Verified at 2b67bed; one global shadow of each kind, no spread, inner shadow or per-object style |
+| Starter templates (development) | Eleven embedded project starters and local manifest packs; no new runtime | Real export checks pending; limited to existing engine capabilities |
 | Studio (decision only) | Rust + Tauri desktop, same Rust engine | Not built; no Flutter, second rendering engine or cloud platform |
 
 ## Priorities

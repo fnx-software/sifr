@@ -1,0 +1,32 @@
+@theme(theme.toml)
+
+# Quarterly Report {#overview}
+
+_Period: January–March_
+
+## Executive summary
+
+Replace the example figures with verified business data. Explain what changed and why it matters.
+
+@grid[columns=2,gap=16]
+@cell **Revenue** — USD 12,000
+@cell **Orders** — 240
+@endgrid
+
+@chart[title=Orders,unit=orders]
+@bar[label=January,value=65]
+@bar[label=February,value=80]
+@bar[label=March,value=95]
+@endchart
+
+## Key metrics
+
+| Metric | Actual | Target |
+|---|---|---|
+| Revenue | 12000 | 12500 |
+| Orders | 240 | 250 |
+
+## Recommendations
+
+- Review the underlying drivers.
+- Assign a responsible owner to each action.

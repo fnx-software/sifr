@@ -1,0 +1,24 @@
+@theme(theme.toml)
+
+# Project Documentation {#docs}
+
+@toc[title=Contents,depth=2]
+
+## Getting started
+
+Create a project and choose an export format.
+
+```bash
+sifr compile main.sifr -f pdf
+```
+
+## Configuration
+
+| Key | Description |
+|---|---|
+| font_size | Body size in points |
+| margin | Page margin in points |
+
+## Troubleshooting
+
+@accordion[title=An export failed,text=Run sifr check and read the diagnostic.]
