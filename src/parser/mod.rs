@@ -3,7 +3,7 @@ mod commands;
 
 // إعادة تصدير الدوال لتكون عامة على مستوى وحدة parser
 pub use markdown::{
-    detect_rtl, plain_text, parse_inline_spans, parse_heading,
+    detect_rtl, first_strong_direction, plain_text, parse_inline_spans, parse_heading,
     parse_ordered_list_item, parse_table_row, is_table_separator,
     parse_blockquote_line, parse_image_line, parse_code_fence,
 };
@@ -13,9 +13,10 @@ pub use commands::*;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use crate::theme::Theme;
+use serde::Deserialize;
 use crate::plugin::PluginRegistry;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct RichSpan {
     pub text: String,
     pub bold: bool,
@@ -38,6 +39,22 @@ impl RichSpan {
     }
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct Monster {
+    pub name: String,
+    pub kind: String,
+    pub ac: u32,
+    pub hp: u32,
+    pub stats: String,
+    pub action: String,
+}
+
+#[derive(Deserialize, Default)]
+struct MonsterBook {
+    #[serde(default)]
+    monsters: HashMap<String, Monster>,
+}
+
 #[derive(Clone)]
 pub enum Block {
     Heading { level: u8, spans: Vec<RichSpan> },
@@ -45,6 +62,7 @@ pub enum Block {
     ListItem { ordered: bool, index: usize, spans: Vec<RichSpan> },
     Circle { cx: f32, cy: f32, r: f32, pad: f32 },
     PageBreak,
+    StatBlock { id: String },
     Image { path: String, alt: String, width: Option<f32>, caption: Option<String> },
     CodeBlock { lang: String, code: String },
     Table { headers: Vec<Vec<RichSpan>>, rows: Vec<Vec<Vec<RichSpan>>> },
@@ -56,6 +74,7 @@ pub enum Block {
 pub struct LoadedDoc {
     pub title: String,
     pub theme: Theme,
+    pub monsters: HashMap<String, Monster>,
     pub blocks: Vec<Block>,
     pub watched_files: Vec<PathBuf>,
 }
@@ -67,6 +86,7 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
     let mut blocks = Vec::new();
     let mut theme_path: Option<PathBuf> = None;
     let mut page_overrides: Vec<(String, String)> = Vec::new();
+    let mut data_paths = Vec::new();
     let mut doc_title: Option<String> = None;
     
     parse_sifr_recursive(
@@ -76,6 +96,7 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
         &mut blocks,
         &mut theme_path,
         &mut page_overrides,
+        &mut data_paths,
         &mut doc_title,
         plugin_registry,
     )?;
@@ -90,7 +111,40 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
         Theme::default()
     };
     
-    apply_page_kv(&mut theme, &page_overrides);
+    apply_page_kv(&mut theme, &page_overrides)?;
+    theme.validate()?;
+    let mut monsters = HashMap::new();
+    let mut loaded_data = HashSet::new();
+    for path in data_paths {
+        let canonical = std::fs::canonicalize(&path)
+            .map_err(|e| format!("Cannot find data file {}: {e}", path.display()))?;
+        if !loaded_data.insert(canonical.clone()) { continue; }
+        let raw = std::fs::read_to_string(&canonical)
+            .map_err(|e| format!("Cannot read data file {}: {e}", canonical.display()))?;
+        let book: MonsterBook = toml::from_str(&raw)
+            .map_err(|e| format!("Invalid data file {}: {e}", canonical.display()))?;
+        for (id, monster) in book.monsters {
+            if monsters.insert(id.clone(), monster).is_some() {
+                return Err(format!("Duplicate monster ID: {id}"));
+            }
+        }
+        watched_files.push(canonical);
+    }
+    for block in &blocks {
+        match block {
+            Block::StatBlock { id } if !monsters.contains_key(id) => {
+                return Err(format!("Unknown StatBlock ID: {id}"));
+            }
+            Block::Circle { cx, cy, r, pad } if !cx.is_finite() || !cy.is_finite()
+                || !r.is_finite() || !pad.is_finite() || *r <= 0.0 || *pad < 0.0 =>
+            {
+                return Err("Invalid circle geometry".to_string());
+            }
+            _ => {}
+        }
+    }
+    watched_files.sort();
+    watched_files.dedup();
     
     let fallback_title = entry_file
         .file_stem()
@@ -101,21 +155,23 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
     Ok(LoadedDoc {
         title: doc_title.unwrap_or(fallback_title),
         theme,
+        monsters,
         blocks,
         watched_files,
     })
 }
 
-fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) {
+fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) -> Result<(), String> {
     for (k, v) in pairs {
         match k.as_str() {
             "size" => theme.page_size = v.clone(),
             "font" | "font_family" => theme.font_family = Some(v.clone()),
             "dir" | "direction" => theme.dir = Some(v.clone()),
-            "margin" => { if let Ok(n) = v.parse::<f32>() { theme.margin = n; } }
-            "font_size" | "text_size" => { if let Ok(n) = v.parse::<f32>() { theme.font_size = n; } }
-            "line_height" => { if let Ok(n) = v.parse::<f32>() { theme.line_height = n; } }
-            _ => {}
+            "margin" => { theme.margin = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            "font_size" | "text_size" => { theme.font_size = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            "line_height" => { theme.line_height = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            _ => return Err(format!("Unknown page setting: {k}")),
         }
     }
+    Ok(())
 }

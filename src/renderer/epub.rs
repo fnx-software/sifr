@@ -4,7 +4,7 @@ use std::path::Path;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 use crate::parser::{Block, LoadedDoc};
-use super::html::{build_theme_css, blocks_to_html_body, doc_is_rtl, esc_xml};
+use super::html::{build_theme_css, blocks_to_html_body, doc_is_rtl, esc_xml, validate_semantic_blocks};
 
 pub struct EpubRenderer;
 
@@ -15,6 +15,7 @@ impl EpubRenderer {
 }
 
 fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
+    validate_semantic_blocks(&doc.blocks, false)?;
     let rtl = doc_is_rtl(doc);
     let lang = if rtl { "ar" } else { "en" };
     let dir = if rtl { "rtl" } else { "ltr" };
@@ -72,11 +73,16 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     let mut manifest_items = String::new();
     let mut spine_items = String::new();
     let mut nav_links = String::new();
+    let mut publication_id = StablePublicationId::new();
+    publication_id.add(doc.title.as_bytes());
+    publication_id.add(lang.as_bytes());
     
     for (i, (title, cblocks)) in chapters.iter().enumerate() {
         let fname = format!("chapter_{}.xhtml", i + 1);
         let id = format!("ch{}", i + 1);
-        let body = blocks_to_html_body(cblocks, doc.theme.dir.as_deref());
+        let body = blocks_to_html_body(cblocks, &doc.monsters, doc.theme.dir.as_deref());
+        publication_id.add(title.as_bytes());
+        publication_id.add(body.as_bytes());
         let xhtml = format!(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\"/>\n<title>{}</title>\n<link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/>\n</head>\n<body>\n<section class=\"book-page\">\n{body}</section>\n</body>\n</html>\n",
             esc_xml(title)
@@ -94,14 +100,16 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     zip.start_file("OEBPS/nav.xhtml", deflated).map_err(|e| e.to_string())?;
     zip.write_all(nav_xhtml.as_bytes()).map_err(|e| e.to_string())?;
     
+    let identifier = publication_id.finish();
+    let modified = publication_modified()?;
     let opf = format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:identifier id="bookid">urn:uuid:sifr-book-001</dc:identifier>
+    <dc:identifier id="bookid">{identifier}</dc:identifier>
     <dc:title>{}</dc:title>
     <dc:language>{lang}</dc:language>
-    <meta property="dcterms:modified">2026-12-08T12:00:00Z</meta>
+    <meta property="dcterms:modified">{modified}</meta>
   </metadata>
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
@@ -118,4 +126,87 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     zip.finish().map_err(|e| e.to_string())?;
     fs::rename(&tmp, out_path).map_err(|e| format!("Failed to save EPUB: {e}"))?;
     Ok(())
+}
+
+
+// Non-cryptographic, content-derived fallback; not an ISBN or UUID.
+struct StablePublicationId(u64);
+
+impl StablePublicationId {
+    fn new() -> Self {
+        Self(0xcbf29ce484222325)
+    }
+
+    fn add(&mut self, bytes: &[u8]) {
+        for byte in (bytes.len() as u64).to_le_bytes().iter().chain(bytes.iter()) {
+            self.0 ^= u64::from(*byte);
+            self.0 = self.0.wrapping_mul(0x100000001b3);
+        }
+    }
+
+    fn finish(self) -> String {
+        format!("urn:sifr:fnv1a64:{:016x}", self.0)
+    }
+}
+
+fn publication_modified() -> Result<String, String> {
+    let seconds = match std::env::var("SOURCE_DATE_EPOCH") {
+        Ok(value) => value.parse::<u64>().map_err(|_| "Invalid SOURCE_DATE_EPOCH".to_string())?,
+        Err(std::env::VarError::NotPresent) => std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "System clock predates UNIX epoch".to_string())?.as_secs(),
+        Err(_) => return Err("Invalid SOURCE_DATE_EPOCH".to_string()),
+    };
+    timestamp_utc(seconds)
+}
+
+fn timestamp_utc(seconds: u64) -> Result<String, String> {
+    if seconds > 253_402_300_799 {
+        return Err("EPUB timestamp exceeds year 9999".to_string());
+    }
+    let mut days = seconds / 86_400;
+    let leap = |year: u64| year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let mut year = 1970;
+    loop {
+        let year_days = if leap(year) { 366 } else { 365 };
+        if days < year_days { break; }
+        days -= year_days;
+        year += 1;
+    }
+    let months = [31, if leap(year) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let mut month = 1;
+    for count in months {
+        if days < count { break; }
+        days -= count;
+        month += 1;
+    }
+    let day = days + 1;
+    let hour = (seconds % 86_400) / 3_600;
+    let minute = (seconds % 3_600) / 60;
+    let second = seconds % 60;
+    Ok(format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timestamps_include_leap_days_and_epoch() {
+        assert_eq!(timestamp_utc(0).unwrap(), "1970-01-01T00:00:00Z");
+        assert_eq!(timestamp_utc(951782400).unwrap(), "2000-02-29T00:00:00Z");
+        assert_eq!(timestamp_utc(253402300799).unwrap(), "9999-12-31T23:59:59Z");
+        assert!(timestamp_utc(253402300800).is_err());
+    }
+
+    #[test]
+    fn publication_fingerprint_is_stable_and_content_dependent() {
+        fn id(text: &[u8]) -> String {
+            let mut id = StablePublicationId::new();
+            id.add(text);
+            id.finish()
+        }
+        assert_eq!(id(b"Book"), id(b"Book"));
+        assert_ne!(id(b"Book"), id(b"Another book"));
+    }
 }

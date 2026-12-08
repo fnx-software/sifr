@@ -1,6 +1,7 @@
 use std::fs;
+use std::collections::HashMap;
 use std::path::Path;
-use crate::parser::{Block, LoadedDoc, RichSpan};
+use crate::parser::{Block, LoadedDoc, Monster, RichSpan, first_strong_direction};
 use crate::theme::Theme;
 
 pub struct HtmlRenderer;
@@ -35,7 +36,7 @@ fn spans_to_html(spans: &[RichSpan]) -> String {
         if sp.strikethrough {
             s = format!("<del>{}</del>", s);
         }
-        if let Some(url) = &sp.link {
+        if let Some(url) = sp.link.as_deref().filter(|url| safe_link(url)) {
             s = format!("<a href=\"{}\">{}</a>", esc_xml(url), s);
         }
         out.push_str(&s);
@@ -43,24 +44,49 @@ fn spans_to_html(spans: &[RichSpan]) -> String {
     out
 }
 
+fn safe_link(url: &str) -> bool {
+    if url.is_empty() || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    if let Some((scheme, _)) = url.split_once(':') {
+        ["https", "http", "mailto"].iter().any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+    } else {
+        true
+    }
+}
+
+fn css_string(value: &str) -> String {
+    let mut escaped = String::new();
+    for c in value.chars() {
+        if c == '"' || c == '\\' || c == '<' || c == '>' || c.is_control() {
+            escaped.push_str(&format!("\\{:x} ", c as u32));
+        } else {
+            escaped.push(c);
+        }
+    }
+    escaped
+}
+
 fn rgb_hex(c: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
 }
 
 pub(crate) fn doc_is_rtl(doc: &LoadedDoc) -> bool {
-    if let Some(d) = doc.theme.dir.as_deref() {
-        return d.eq_ignore_ascii_case("rtl");
+    match doc.theme.dir.as_deref() {
+        Some(d) if d.eq_ignore_ascii_case("rtl") => return true,
+        Some(d) if d.eq_ignore_ascii_case("ltr") => return false,
+        _ => {}
     }
-    doc.blocks.iter().any(|b| match b {
-        Block::Heading { spans, .. } | Block::Paragraph(spans) | Block::ListItem { spans, .. } => {
-            crate::parser::detect_rtl(spans, None)
-        }
-        _ => false,
-    })
+    doc.blocks.iter().find_map(|b| match b {
+        Block::Heading { spans, .. } | Block::Paragraph(spans) | Block::ListItem { spans, .. } =>
+            first_strong_direction(spans),
+        Block::StatBlock { id } => doc.monsters.get(id).and_then(|m| first_strong_direction(&[RichSpan::plain(&m.name)])),
+        _ => None,
+    }).unwrap_or(false)
 }
 
 pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
-    let font = theme.font_family.as_deref().unwrap_or("sans-serif");
+    let font = css_string(theme.font_family.as_deref().unwrap_or("sans-serif"));
     let dir = if rtl { "rtl" } else { "ltr" };
     format!(
         r#"body {{
@@ -75,6 +101,11 @@ pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
 .book-page {{ max-width: 740px; margin: 0 auto; }}
 h1 {{ color: {acc}; border-bottom: 2px solid {acc}; padding-bottom: 0.35rem; }}
 h2, h5 {{ color: {acc}; }}
+.stat-block {{ background: {card}; border-block: 3.5px solid {acc}; padding: 1rem; margin: 1.5rem 0; clear: both; }}
+.stat-block h3, .stat-meta {{ color: {acc}; }}
+.stat-nums {{ direction: ltr; text-align: left; }}
+.shape-circle {{ float: inline-start; border-radius: 50%; background: {shape}; shape-outside: circle(50%); margin-inline-end: 1rem; }}
+.page-break {{ break-before: page; }}
 code {{
     background: rgba(0,0,0,0.06);
     padding: 0.15em 0.4em;
@@ -148,10 +179,11 @@ del {{
         fg = rgb_hex(theme.text_color),
         acc = rgb_hex(theme.accent_color),
         card = rgb_hex(theme.card_bg),
+        shape = rgb_hex(theme.shape_color),
     )
 }
 
-pub(crate) fn blocks_to_html_body(blocks: &[Block], forced_dir: Option<&str>) -> String {
+pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>) -> String {
     let mut body = String::new();
     let mut active_list: Option<bool> = None;
     
@@ -189,6 +221,14 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], forced_dir: Option<&str>) ->
                         body.push_str(&format!(
                             "<div class=\"shape-circle\" style=\"width:{d}px;height:{d}px;\"></div>\n"
                         ));
+                    }
+                    Block::StatBlock { id } => {
+                        if let Some(m) = monsters.get(id) {
+                            body.push_str(&format!(
+                                "<section class=\"stat-block\">\n<h3>{}</h3>\n<p><em>{}</em></p>\n<p class=\"stat-meta\">AC: {} | HP: {}</p>\n<p class=\"stat-nums\">{}</p>\n<p>{}</p>\n</section>\n",
+                                esc_xml(&m.name), esc_xml(&m.kind), m.ac, m.hp, esc_xml(&m.stats), esc_xml(&m.action)
+                            ));
+                        }
                     }
                     Block::PageBreak => body.push_str("<hr class=\"page-break\" />\n"),
                     Block::Image { path, alt, caption, .. } => {
@@ -246,9 +286,10 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], forced_dir: Option<&str>) ->
 }
 
 fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
+    validate_semantic_blocks(&doc.blocks, true)?;
     let rtl = doc_is_rtl(doc);
     let css = build_theme_css(&doc.theme, rtl);
-    let body = blocks_to_html_body(&doc.blocks, doc.theme.dir.as_deref());
+    let body = blocks_to_html_body(&doc.blocks, &doc.monsters, doc.theme.dir.as_deref());
     let lang = if rtl { "ar" } else { "en" };
     let dir = if rtl { "rtl" } else { "ltr" };
     let html = format!(
@@ -256,4 +297,18 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         esc_xml(&doc.title)
     );
     fs::write(out_path, html).map_err(|e| format!("Failed to write HTML: {e}"))
+}
+
+pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> Result<(), String> {
+    for block in blocks {
+        match block {
+            Block::Image { .. } if !allow_images =>
+                return Err("EPUB image packaging is not supported yet".to_string()),
+            Block::PluginBlock { .. } =>
+                return Err("Custom plugin rendering is not supported yet".to_string()),
+            Block::Blockquote(inner) => validate_semantic_blocks(inner, allow_images)?,
+            _ => {}
+        }
+    }
+    Ok(())
 }

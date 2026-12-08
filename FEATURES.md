@@ -1,6 +1,14 @@
 # Sifr — Feature Tracking
 
-> آخر تحديث: 2026-12-08 | الإصدار الحالي: 0.4.0-dev
+> آخر تحديث: 2026-12-08 | الإصدار في Cargo: 0.3.0 | العمل نحو 0.4.0
+
+## P0 stabilization (pending CI)
+
+- CLI delegates to the shared library parser, layout and renderers.
+- Unicode first-strong direction replaces script-range heuristics.
+- Regression tests cover mixed direction, includes, data, legacy formatting and four exports.
+- Unsupported paged blocks fail explicitly rather than being silently omitted. Images in EPUB remain unsupported.
+- Build and visual verification are required before marking this phase complete.
 
 ## 🟢 تم إنجازه (v0.3)
 
@@ -109,3 +117,31 @@
 - [~] نظام scripting كامل (مثل Typst) — **مرفوض فلسفياً**
 - [~] Math/LaTeX equations — **مؤجل** (يمكن عبر component خارجي)
 - [~] Forms في PDF — **مرفوض** (قيود الـ format)
+
+## Stabilization follow-ups
+
+- [x] Add MIT license file as declared in README.
+- [x] Align documented release status with Cargo 0.3.0; 0.4.0 remains in development.
+- [x] Replace fixed EPUB identifier and modification date with generated metadata and `SOURCE_DATE_EPOCH` support (pending CI).
+- [ ] Explicit publisher identifier, language metadata, and EPUBCheck conformance.
+- [ ] General declarative components and full advanced paged layout (unchanged roadmap).
+
+
+## P0 performance / code health
+
+- [x] Separate page flow, text shaping and float geometry modules.
+- [x] Reuse shaping buffers, bounded exact width cache, no duplicate renderer measurement.
+- [x] Lazy font setup for HTML/EPUB and opt-in fast Cargo profile.
+- [x] Guard source overwrite; reject unbreakable line overflow; wrap StatBlock rows.
+- [x] Regression tests and baseline/candidate benchmark workflow.
+- [x] Commit e430bd0: 17 Rust tests pass on macOS and Linux CI; release builds pass.
+- [x] Benchmark harness now rejects identical binaries and isolates baseline and candidate target directories.
+- [x] Add opt-in startup, parse, layout and render timing diagnostics.
+- [x] Corrected benchmark: distinct binaries, 18 Rust tests and 2 harness tests pass (bb6a46a).
+- [x] On macOS, measured 2.63x repeated PDF, 1.43x varied PDF, 3.62–4.04x HTML and 3.50–3.70x EPUB; Linux CI independently confirms speedups.
+- [x] Adaptive prefix fitting with exact candidate measurements and differential regression tests.
+- [x] Adaptive fitting (621fd0c): 22 Rust tests pass, varied PDF 1.72x faster on macOS and 1.75x faster on Linux versus bb6a46a.
+- [x] Conservative PDF glyph batching and automated Poppler parity gate.
+- [ ] Confirm glyph batching tests, benchmark versus 621fd0c, and representative parity.
+- [ ] Full visual RTL and print conformance validation.
+- [ ] Compare cold and warm Cargo build profiles under equivalent conditions.

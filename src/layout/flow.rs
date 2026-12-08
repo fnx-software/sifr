@@ -1,0 +1,312 @@
+use cosmic_text::FontSystem;
+use crate::parser::{detect_rtl, Block, LoadedDoc, Monster, RichSpan};
+use crate::theme::Theme;
+use super::{CircleObstacle, DrawCmd};
+use super::line_break::{fit_prefix, INITIAL_HINT};
+use super::text::{spans_to_tokens, tokens_to_line_spans, RichToken, WidthMeasurer};
+
+#[derive(Clone, Copy)]
+struct LineStyle {
+    size: f32,
+    height: f32,
+    color: [u8; 3],
+    rtl: bool,
+}
+
+struct PageFlow<'a, 'f> {
+    theme: &'a Theme,
+    fonts: &'f mut FontSystem,
+    measure: WidthMeasurer<'a>,
+    width: f32,
+    height: f32,
+    pages: Vec<Vec<DrawCmd>>,
+    commands: Vec<DrawCmd>,
+    y: f32,
+    obstacles: Vec<CircleObstacle>,
+}
+
+impl<'a, 'f> PageFlow<'a, 'f> {
+    fn new(theme: &'a Theme, fonts: &'f mut FontSystem) -> Self {
+        let (width, height) = theme.page_dimensions();
+        let measure = WidthMeasurer::new(fonts, theme.font_family.as_deref());
+        let mut flow = Self {
+            theme, fonts, measure, width, height, pages: Vec::new(),
+            commands: Vec::new(), y: theme.margin, obstacles: Vec::new(),
+        };
+        flow.background();
+        flow
+    }
+
+    fn background(&mut self) {
+        self.commands.push(DrawCmd::Rect {
+            x: 0.0, y: 0.0, w: self.width, h: self.height, color: self.theme.page_bg,
+        });
+    }
+
+    fn bottom(&self) -> f32 {
+        self.height - self.theme.margin
+    }
+
+    fn next_page(&mut self) {
+        self.pages.push(std::mem::take(&mut self.commands));
+        self.y = self.theme.margin;
+        self.obstacles.clear();
+        self.background();
+    }
+
+    fn ensure_room(&mut self, height: f32) -> Result<(), String> {
+        if height > self.height - 2.0 * self.theme.margin {
+            return Err("Content is taller than the available page area".to_string());
+        }
+        if self.y + height > self.bottom() {
+            self.next_page();
+        }
+        Ok(())
+    }
+
+    fn line_style(&self, spans: &[RichSpan]) -> LineStyle {
+        LineStyle {
+            size: self.theme.font_size, height: self.theme.line_height,
+            color: self.theme.text_color,
+            rtl: detect_rtl(spans, self.theme.dir.as_deref()),
+        }
+    }
+
+    fn span(&self, style: LineStyle, left_pad: f32, right_pad: f32) -> (f32, f32) {
+        let margin = self.theme.margin;
+        let (mut start, mut end) = (margin + left_pad, self.width - margin - right_pad);
+        for obstacle in &self.obstacles {
+            let (s, e) = obstacle.available_span(self.y, style.height, margin, self.width);
+            start = start.max(s + left_pad);
+            end = end.min(e - right_pad);
+        }
+        (start, end)
+    }
+
+    // Search near the last successful line length and bracket the boundary
+    // with exact contextual measurements. Never emit an estimated-width line.
+    fn fit(&mut self, tokens: &[RichToken], start: usize, width: f32, style: LineStyle, hint: usize)
+        -> Option<(usize, Vec<RichSpan>)>
+    {
+        let count = fit_prefix(tokens.len() - start, hint, |count| {
+            let spans = tokens_to_line_spans(&tokens[start..start + count]);
+            self.measure.measure(self.fonts, &spans, style.size, style.height, style.rtl) <= width
+        })?;
+        let end = start + count;
+        Some((end, tokens_to_line_spans(&tokens[start..end])))
+    }
+
+    fn emit(&mut self, spans: Vec<RichSpan>, start: f32, end: f32, style: LineStyle) {
+        self.commands.push(DrawCmd::RichLine {
+            spans, x_start: start, x_end: end, y: self.y, font_size: style.size,
+            line_height: style.height, color: style.color, rtl: style.rtl,
+        });
+    }
+
+    fn wrap(
+        &mut self, spans: &[RichSpan], style: LineStyle,
+        left_pad: f32, right_pad: f32, after_gap: f32, marker: Option<&str>,
+    ) -> Result<(), String> {
+        let tokens = spans_to_tokens(spans);
+        let mut index = 0;
+        let mut hint = INITIAL_HINT;
+        while index < tokens.len() {
+            self.ensure_room(style.height)?;
+            let (start, end) = self.span(style, left_pad, right_pad);
+            let fit = if end > start { self.fit(&tokens, index, end - start, style, hint) } else { None };
+            let Some((next, line)) = fit else {
+                // If a float blocks the first word, advance to a usable line.
+                // If it cannot fit on a clear page, fail rather than clip it.
+                let full_width = self.width - 2.0 * self.theme.margin - left_pad - right_pad;
+                if self.obstacles.is_empty() || self.fit(&tokens[index..index + 1], 0, full_width, style, 1).is_none() {
+                    return Err("Unbreakable text is wider than the available line; split the word or reduce the font size".to_string());
+                }
+                self.y += style.height;
+                continue;
+            };
+            if index == 0 {
+                if let Some(marker) = marker {
+                    let marker_style = LineStyle { color: self.theme.accent_color, ..style };
+                    let (a, b) = if style.rtl { (end + 2.0, end + right_pad) } else { (start - left_pad, start - 2.0) };
+                    self.emit(vec![RichSpan { bold: true, ..RichSpan::plain(marker) }], a, b, marker_style);
+                }
+            }
+            self.emit(line, start, end, style);
+            self.y += style.height;
+            hint = next - index;
+            index = next;
+        }
+        self.y += after_gap;
+        Ok(())
+    }
+
+    fn heading(&mut self, level: u8, spans: &[RichSpan]) -> Result<(), String> {
+        let theme = self.theme;
+        let (size_delta, height_delta, color) = match level {
+            1 => (11.0, 12.0, theme.accent_color),
+            2 => (7.0, 8.0, theme.accent_color),
+            3 => (4.0, 5.0, theme.text_color),
+            4 => (2.0, 3.0, theme.text_color),
+            _ => (0.5, 1.0, theme.accent_color),
+        };
+        let style = LineStyle { size: theme.font_size + size_delta, height: theme.line_height + height_delta,
+            color, rtl: detect_rtl(spans, theme.dir.as_deref()) };
+        self.ensure_room(style.height + 14.0)?;
+        let bold: Vec<_> = spans.iter().map(|span| RichSpan { bold: true, ..span.clone() }).collect();
+        self.wrap(&bold, style, 0.0, 0.0, if level == 1 { 4.0 } else { 6.0 }, None)?;
+        if level == 1 {
+            // Avoid drawing the decoration below the page on a long heading.
+            if self.y + 2.0 <= self.bottom() {
+                self.commands.push(DrawCmd::Rect { x: theme.margin, y: self.y,
+                    w: self.width - 2.0 * theme.margin, h: 2.0, color: theme.accent_color });
+            }
+            self.y += 14.0;
+        }
+        Ok(())
+    }
+
+    fn circle(&mut self, cx: f32, cy: f32, r: f32, pad: f32) -> Result<(), String> {
+        if !cx.is_finite() || !cy.is_finite() || !r.is_finite() || !pad.is_finite() || r <= 0.0 || pad < 0.0 {
+            return Err("Invalid circle geometry".to_string());
+        }
+        if cy < 0.0 { self.ensure_room(2.0 * r + 10.0)?; }
+        let actual = if cy < 0.0 { self.y + r + 10.0 } else { cy };
+        self.commands.push(DrawCmd::Circle { cx, cy: actual, r, color: self.theme.shape_color });
+        self.obstacles.push(CircleObstacle { cx, cy: actual, r, padding: pad });
+        Ok(())
+    }
+
+    fn statblock(&mut self, monster: &Monster) -> Result<(), String> {
+        let theme = self.theme;
+        for obstacle in &self.obstacles {
+            self.y = self.y.max(obstacle.cy + obstacle.r + obstacle.padding + 16.0);
+        }
+        let pad = 14.0;
+        let start = theme.margin + pad;
+        let end = self.width - theme.margin - pad;
+        let fields = [
+            (monster.name.clone(), true, false, theme.font_size + 4.0, theme.accent_color),
+            (monster.kind.clone(), false, true, theme.font_size - 1.5, theme.text_color),
+            (format!("AC: {}   |   HP: {}", monster.ac, monster.hp), true, false, theme.font_size - 0.5, theme.accent_color),
+            (monster.stats.clone(), false, false, theme.font_size - 2.0, theme.text_color),
+            (monster.action.clone(), false, false, theme.font_size - 1.0, theme.text_color),
+        ];
+        let mut rows = Vec::new();
+        let mut total = 28.0;
+        for (text, bold, italic, size, color) in fields {
+            let spans = [RichSpan { bold, italic, ..RichSpan::plain(text) }];
+            let style = LineStyle { size, height: theme.line_height.max(size + 2.0),
+                color, rtl: detect_rtl(&spans, theme.dir.as_deref()) };
+            let tokens = spans_to_tokens(&spans);
+            let mut i = 0;
+            let mut hint = INITIAL_HINT;
+            while i < tokens.len() {
+                let Some((next, line)) = self.fit(&tokens, i, end - start, style, hint) else {
+                    return Err("StatBlock contains text wider than its card".to_string());
+                };
+                total += style.height.max(24.0);
+                rows.push((line, style));
+                hint = next - i;
+                i = next;
+            }
+        }
+        let card_height = total.max(152.0);
+        self.ensure_room(card_height)?;
+        let top = self.y;
+        let width = self.width - 2.0 * theme.margin;
+        for (y, h, color) in [(top, card_height, theme.card_bg), (top, 3.5, theme.accent_color),
+            (top + card_height - 3.5, 3.5, theme.accent_color)] {
+            self.commands.push(DrawCmd::Rect { x: theme.margin, y, w: width, h, color });
+        }
+        self.y += pad;
+        for (line, style) in rows {
+            self.emit(line, start, end, style);
+            self.y += style.height.max(24.0);
+        }
+        self.y = top + card_height + 18.0;
+        Ok(())
+    }
+}
+
+pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec<Vec<DrawCmd>>, String> {
+    doc.theme.validate()?;
+    let mut flow = PageFlow::new(&doc.theme, font_system);
+    for block in &doc.blocks {
+        match block {
+            Block::PageBreak => {
+                if flow.commands.len() > 1 { flow.next_page(); }
+            }
+            Block::Heading { level, spans } => flow.heading(*level, spans)?,
+            Block::Paragraph(spans) => flow.wrap(spans, flow.line_style(spans), 0.0, 0.0, 9.0, None)?,
+            Block::ListItem { ordered, index, spans } => {
+                let marker = if *ordered { format!("{index}.") } else { "•".to_string() };
+                let style = flow.line_style(spans);
+                let (left, right) = if style.rtl { (0.0, 24.0) } else { (24.0, 0.0) };
+                flow.wrap(spans, style, left, right, 4.0, Some(&marker))?;
+            }
+            Block::Circle { cx, cy, r, pad } => flow.circle(*cx, *cy, *r, *pad)?,
+            Block::StatBlock { id } => {
+                let monster = doc.monsters.get(id).ok_or_else(|| format!("Unknown StatBlock ID: {id}"))?;
+                flow.statblock(monster)?;
+            }
+            Block::Image { .. } => return Err("Images are not supported in paged output yet".to_string()),
+            Block::CodeBlock { .. } | Block::Table { .. } | Block::Blockquote(_) | Block::HorizontalRule =>
+                return Err("Advanced Markdown blocks are not supported in paged output yet".to_string()),
+            Block::PluginBlock { .. } => return Err("Custom plugins are not supported in paged output yet".to_string()),
+        }
+    }
+    flow.pages.push(flow.commands);
+    Ok(flow.pages)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adaptive_breaks_match_greedy_on_bilingual_styled_text() {
+        let mut fonts = FontSystem::new();
+        let theme = Theme::default();
+        let mut flow = PageFlow::new(&theme, &mut fonts);
+        let fixtures = [
+            vec![RichSpan::plain("The explorers read the manuscript near the ancient castle. Numbers 123 and punctuation: words.")],
+            vec![RichSpan::plain("في أعماق المكتبة القديمة تتراكم المخطوطات والقصص. يقرأ الباحثون النص العربي مع الأرقام 123 والرموز.")],
+            vec![
+                RichSpan::plain("Arabic العربية "),
+                RichSpan { bold: true, ..RichSpan::plain("كتاب bold نص") },
+                RichSpan::plain(" -- 12.34: "),
+                RichSpan { italic: true, ..RichSpan::plain("English and العربية.") },
+                RichSpan::plain(" More words in mixed direction."),
+            ],
+        ];
+        for spans in &fixtures {
+            let tokens = spans_to_tokens(spans);
+            for rtl in [false, true] {
+                let style = LineStyle { size: 12.0, height: 18.0, color: [0; 3], rtl };
+                for width in [85.0, 125.0, 220.0, 360.0, 480.0] {
+                    let mut index = 0;
+                    let mut hint = INITIAL_HINT;
+                    while index < tokens.len() {
+                        let mut expected = None;
+                        for end in index + 1..=tokens.len() {
+                            let candidate = tokens_to_line_spans(&tokens[index..end]);
+                            let measured = flow.measure.measure(flow.fonts, &candidate, style.size, style.height, style.rtl);
+                            if measured > width {
+                                break;
+                            }
+                            expected = Some(end);
+                        }
+                        let actual = flow.fit(&tokens, index, width, style, hint);
+                        assert_eq!(actual.as_ref().map(|(end, _)| *end), expected,
+                            "rtl={rtl}, width={width}, index={index}");
+                        let Some((end, line)) = actual else { break; };
+                        assert!(flow.measure.measure(flow.fonts, &line, style.size, style.height, style.rtl) <= width);
+                        hint = end - index;
+                        index = end;
+                    }
+                }
+            }
+        }
+    }
+}

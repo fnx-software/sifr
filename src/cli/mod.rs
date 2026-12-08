@@ -4,6 +4,9 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(name = "sifr", version, about = "Sifr Engine — Markdown Plus with Data/Style separation")]
 pub struct Cli {
+    /// Print diagnostic stage timings to stderr.
+    #[arg(long, global = true)]
+    pub timings: bool,
     #[command(subcommand)]
     pub command: Commands,
 }
@@ -28,10 +31,187 @@ pub enum Commands {
     },
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
     Pdf,
     Html,
     Epub,
     Png,
+}
+
+use std::fs;
+use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+use cosmic_text::{FontSystem, SwashCache};
+use crate::parser::{load_document, Block};
+use crate::plugin::PluginRegistry;
+use crate::layout::layout_pages;
+use crate::renderer::{PdfRenderer, PngRenderer, HtmlRenderer, EpubRenderer, Renderer};
+
+fn default_output_path(input: &Path, format: OutputFormat) -> PathBuf {
+    let ext = match format {
+        OutputFormat::Pdf => "pdf",
+        OutputFormat::Html => "html",
+        OutputFormat::Epub => "epub",
+        OutputFormat::Png => "png",
+    };
+    input.with_extension(ext)
+}
+
+pub fn compile_once(
+    input: &Path,
+    format: OutputFormat,
+    output: Option<&Path>,
+    font_system: &mut FontSystem,
+    swash_cache: &mut SwashCache,
+) -> Result<(Vec<PathBuf>, PathBuf, u128), String> {
+    compile_inner(input, format, output, Some(font_system), Some(swash_cache), false)
+}
+
+fn compile_inner(
+    input: &Path,
+    format: OutputFormat,
+    output: Option<&Path>,
+    font_system: Option<&mut FontSystem>,
+    swash_cache: Option<&mut SwashCache>,
+    timings: bool,
+) -> Result<(Vec<PathBuf>, PathBuf, u128), String> {
+    let t0 = Instant::now();
+    let doc = load_document(input, &PluginRegistry::new())?;
+    validate_output(&doc.blocks, format)?;
+    let out_path = output.map(PathBuf::from).unwrap_or_else(|| default_output_path(input, format));
+    if let Ok(existing) = fs::canonicalize(&out_path) {
+        if doc.watched_files.contains(&existing) {
+            return Err(format!("Output would overwrite source dependency: {}", out_path.display()));
+        }
+    }
+    let parse = t0.elapsed();
+    let mut layout = Duration::ZERO;
+    let render_start;
+    match format {
+        OutputFormat::Pdf => {
+            let font_system = font_system.ok_or("Missing font system")?;
+            let start = Instant::now();
+            let pages = layout_pages(&doc, font_system)?;
+            layout = start.elapsed();
+            render_start = Instant::now();
+            PdfRenderer::render(&doc, &pages, &out_path, font_system)?;
+        }
+        OutputFormat::Png => {
+            let font_system = font_system.ok_or("Missing font system")?;
+            let swash_cache = swash_cache.ok_or("Missing raster cache")?;
+            let start = Instant::now();
+            let pages = layout_pages(&doc, font_system)?;
+            layout = start.elapsed();
+            render_start = Instant::now();
+            PngRenderer::render(&doc, &pages, &out_path, font_system, swash_cache)?;
+        }
+        OutputFormat::Html => {
+            render_start = Instant::now();
+            HtmlRenderer::render(&doc, &out_path)?;
+        }
+        OutputFormat::Epub => {
+            render_start = Instant::now();
+            EpubRenderer::render(&doc, &out_path)?;
+        }
+    }
+    let render = render_start.elapsed();
+    let total = t0.elapsed();
+    if timings {
+        let ms = |duration: Duration| duration.as_secs_f64() * 1000.0;
+        eprintln!(
+            "sifr-timings parse_ms={:.3} layout_ms={:.3} render_ms={:.3} compile_ms={:.3}",
+            ms(parse), ms(layout), ms(render), ms(total),
+        );
+    }
+    Ok((doc.watched_files, out_path, total.as_millis()))
+}
+
+fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    let mtime = meta.modified().ok()?;
+    Some((mtime, meta.len()))
+}
+
+pub fn run() {
+    let startup = Instant::now();
+    let cli = Cli::parse();
+    let format = match &cli.command {
+        Commands::Compile { format, .. } | Commands::Watch { format, .. } => *format,
+    };
+    let mut font_system = matches!(format, OutputFormat::Pdf | OutputFormat::Png).then(|| {
+        let mut fonts = FontSystem::new();
+        if Path::new("fonts").exists() {
+            fonts.db_mut().load_fonts_dir("fonts");
+        }
+        fonts
+    });
+    let mut swash_cache = (format == OutputFormat::Png).then(SwashCache::new);
+    if cli.timings {
+        eprintln!("sifr-timings startup_ms={:.3}", startup.elapsed().as_secs_f64() * 1000.0);
+    }
+    
+    match cli.command {
+        Commands::Compile { input, format, output } => {
+            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), cli.timings) {
+                Ok((_, out, ms)) => println!("✅ تم البناء خلال {ms}ms -> {}", out.display()),
+                Err(e) => {
+                    eprintln!("❌ {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::Watch { input, format, output } => {
+            let mut watched = vec![fs::canonicalize(&input).unwrap_or_else(|_| input.clone())];
+            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), cli.timings) {
+                Ok((files, out, ms)) => {
+                    watched = files;
+                    println!("✅ تم البناء الأول خلال {ms}ms -> {}", out.display());
+                }
+                Err(e) => eprintln!("⚠️ {e}"),
+            }
+            let mut last_stamps: Vec<Option<(SystemTime, u64)>> = watched.iter().map(|p| file_stamp(p)).collect();
+            println!("👀 جاري مراقبة {} ملفاً... Ctrl+C للإيقاف", watched.len());
+            
+            loop {
+                thread::sleep(Duration::from_millis(150));
+                let current_stamps: Vec<Option<(SystemTime, u64)>> = watched.iter().map(|p| file_stamp(p)).collect();
+                
+                if current_stamps != last_stamps {
+                    thread::sleep(Duration::from_millis(40));
+                    match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), cli.timings) {
+                        Ok((files, out, ms)) => {
+                            watched = files;
+                            last_stamps = watched.iter().map(|p| file_stamp(p)).collect();
+                            println!("🔄 تم التحديث خلال {ms}ms -> {}", out.display());
+                        }
+                        Err(e) => {
+                            last_stamps = current_stamps;
+                            eprintln!("⚠️ {e}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn validate_output(blocks: &[Block], format: OutputFormat) -> Result<(), String> {
+    for block in blocks {
+        let unsupported = match block {
+            Block::PluginBlock { .. } => Some("custom plugins"),
+            Block::Image { .. } if format != OutputFormat::Html => Some("images"),
+            Block::CodeBlock { .. } | Block::Table { .. } | Block::Blockquote(_) | Block::HorizontalRule
+                if matches!(format, OutputFormat::Pdf | OutputFormat::Png) =>
+            {
+                Some("advanced Markdown blocks")
+            }
+            _ => None,
+        };
+        if let Some(feature) = unsupported {
+            return Err(format!("{feature} are not supported for {format:?} yet; export stopped to prevent content loss"));
+        }
+    }
+    Ok(())
 }

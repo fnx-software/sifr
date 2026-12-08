@@ -35,6 +35,30 @@ impl Default for Theme {
 }
 
 impl Theme {
+    pub fn validate(&self) -> Result<(), String> {
+        let (w, h) = self.page_dimensions();
+        if !self.margin.is_finite() || self.margin < 0.0
+            || w - self.margin * 2.0 < 80.0 || h - self.margin * 2.0 < 80.0
+        {
+            return Err("Invalid page margin".to_string());
+        }
+        if !self.font_size.is_finite() || self.font_size <= 2.0
+            || !self.line_height.is_finite() || self.line_height < self.font_size
+            || self.line_height + 30.0 > h - 2.0 * self.margin
+        {
+            return Err("Invalid font size or line height".to_string());
+        }
+        if let Some(dir) = self.dir.as_deref() {
+            if !["rtl", "ltr", "auto"].iter().any(|v| dir.eq_ignore_ascii_case(v)) {
+                return Err(format!("Invalid direction: {dir}"));
+            }
+        }
+        if !["a4", "a5", "b5", "letter"].iter().any(|v| self.page_size.eq_ignore_ascii_case(v)) {
+            return Err(format!("Invalid page size: {}", self.page_size));
+        }
+        Ok(())
+    }
+
     pub fn page_dimensions(&self) -> (f32, f32) {
         match self.page_size.to_lowercase().as_str() {
             "a5" => (420.0, 595.0),

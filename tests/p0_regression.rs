@@ -1,0 +1,268 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use sifr::parser::{detect_rtl, load_document, parse_inline_spans, plain_text, Block, RichSpan};
+use sifr::plugin::PluginRegistry;
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "sifr-p0-{}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn write(&self, name: &str, content: &str) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, content).unwrap();
+        path
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn rtl(text: &str, forced: Option<&str>) -> bool {
+    detect_rtl(&[RichSpan::plain(text)], forced)
+}
+
+#[test]
+fn unicode_first_strong_and_explicit_direction() {
+    for text in ["123 العربية", "١٢٣ English", "، English", "؟ English", "é العربية", "漢字 العربية", "עברית English", "English العربية"] {
+        let expected = text == "123 العربية" || text == "עברית English" || text == "؟ English";
+        assert_eq!(rtl(text, None), expected, "{text}");
+    }
+    assert!(rtl("English", Some("RTL")));
+    assert!(!rtl("العربية", Some("LTR")));
+    assert!(rtl("123 العربية", Some("auto")));
+    assert!(!rtl("١٢٣", None));
+    assert!(detect_rtl(&[RichSpan::plain("123 "), RichSpan::plain("العربية")], None));
+}
+
+#[test]
+fn legacy_and_double_marker_emphasis() {
+    for (input, bold, italic) in [
+        ("*strong*", true, false), ("**strong**", true, false),
+        ("_strong_", false, true), ("_*strong*_", true, true),
+    ] {
+        let spans = parse_inline_spans(input);
+        assert_eq!(plain_text(&spans), "strong");
+        assert_eq!((spans[0].bold, spans[0].italic), (bold, italic));
+    }
+}
+
+#[test]
+fn load_includes_data_and_lorem_through_shared_parser() {
+    let f = Fixture::new();
+    f.write("chapter.sifr", "## الفصل\n\n@lorem(5, ar)\n");
+    f.write("theme.toml", "page_size = \"a5\"\nmargin = 30.0\n");
+    f.write("monsters.toml", "[monsters.dragon]\nname = \"تنين\"\nkind = \"Dragon\"\nac = 19\nhp = 256\nstats = \"STR 27\"\naction = \"Fire\"\n");
+    let entry = f.write("book.sifr", "@theme(theme.toml)\n@data(monsters.toml)\n# Book\n@include(chapter.sifr)\n@StatBlock(id=\"dragon\")\n");
+    let doc = load_document(&entry, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.title, "Book");
+    assert_eq!(doc.theme.page_size, "a5");
+    assert_eq!(doc.watched_files.len(), 4);
+    assert_eq!(doc.monsters["dragon"].hp, 256);
+    assert!(doc.blocks.iter().any(|b| matches!(b, Block::StatBlock { id } if id == "dragon")));
+    assert!(doc.blocks.iter().any(|b| matches!(b, Block::Paragraph(s) if plain_text(s).split_whitespace().count() == 5)));
+}
+
+#[test]
+fn circular_include_and_missing_statblock_fail() {
+    let f = Fixture::new();
+    let a = f.write("a.sifr", "@include(b.sifr)\n");
+    f.write("b.sifr", "@include(a.sifr)\n");
+    assert!(load_document(&a, &PluginRegistry::new()).is_err());
+    let missing = f.write("missing.sifr", "@StatBlock(id=\"missing\")\n");
+    assert!(load_document(&missing, &PluginRegistry::new()).is_err());
+    let invalid = f.write("invalid.sifr", "@page[margin = 500]\nHello\n");
+    assert!(load_document(&invalid, &PluginRegistry::new()).is_err());
+}
+
+fn compile(input: &Path, format: &str, output: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_sifr"))
+        .args(["compile"]).arg(input).args(["-f", format, "-o"]).arg(output)
+        .output().unwrap()
+}
+
+#[test]
+fn four_cli_outputs_and_html_direction() {
+    let f = Fixture::new();
+    let input = f.write("book.sifr", "# Sifr\n\n١٢٣ English & test\n\nمرحبا Rust 123\n");
+    for (format, magic) in [("pdf", &b"%PDF-"[..]), ("png", &b"\x89PNG\r\n\x1a\n"[..]), ("epub", &b"PK"[..]), ("html", &b"<!DOCTYPE html>"[..])] {
+        let target = f.0.join(format!("book.{format}"));
+        let result = compile(&input, format, &target);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        let bytes = fs::read(&target).unwrap();
+        assert!(bytes.starts_with(magic), "Invalid {format} header");
+        if format == "html" {
+            let text = String::from_utf8(bytes).unwrap();
+            assert!(text.contains("dir=\"ltr\">١٢٣ English &amp; test"));
+            assert!(text.contains("dir=\"rtl\">مرحبا Rust 123"));
+        } else if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(&target).unwrap()).unwrap();
+            assert!(zip.by_name("META-INF/container.xml").is_ok());
+            assert!(zip.by_name("OEBPS/content.opf").is_ok());
+            assert!(zip.by_name("OEBPS/nav.xhtml").is_ok());
+        }
+    }
+}
+
+#[test]
+fn paged_export_rejects_unsupported_content() {
+    let f = Fixture::new();
+    let input = f.write("book.sifr", "# Example\n\n![Missing](missing.png)\n");
+    let output = f.0.join("book.pdf");
+    let result = compile(&input, "pdf", &output);
+    assert!(!result.status.success());
+    assert!(!output.exists());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("not supported"));
+}
+
+#[test]
+fn mixed_direction_layout_and_geometry() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let input = f.write("book.sifr", "@page[size = a5, margin = 40]\n# Sifr\n\n١٢٣ English\n\nالعربية Rust 123\n");
+    let doc = load_document(&input, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let (width, height) = doc.theme.page_dimensions();
+    let mut saw_rtl = false;
+    let mut saw_ltr = false;
+    for page in pages {
+        for cmd in page {
+            if let DrawCmd::RichLine { spans, rtl, x_start, x_end, y, line_height, .. } = cmd {
+                assert!(x_start >= doc.theme.margin && x_end <= width - doc.theme.margin);
+                assert!(x_start < x_end && y >= doc.theme.margin && y + line_height <= height - doc.theme.margin);
+                let text = plain_text(&spans);
+                if text.contains("English") { assert!(!rtl); saw_ltr = true; }
+                if text.contains("العربية") { assert!(rtl); saw_rtl = true; }
+            }
+        }
+    }
+    assert!(saw_rtl && saw_ltr);
+}
+
+#[test]
+fn semantic_export_rejects_unsafe_links() {
+    let f = Fixture::new();
+    let input = f.write("book.sifr", "# Book\n\n[unsafe](javascript:alert)\n\n[web](https://example.org)\n");
+    let output = f.0.join("book.html");
+    let result = compile(&input, "html", &output);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let html = fs::read_to_string(output).unwrap();
+    assert!(!html.contains("href=\"javascript:"));
+    assert!(html.contains("href=\"https://example.org\""));
+}
+
+#[test]
+fn epub_metadata_is_not_hardcoded() {
+    use std::io::Read;
+    let f = Fixture::new();
+    let mut ids = Vec::new();
+    for (name, body) in [("one", "# Book One\n\nText\n"), ("two", "# Book Two\n\nOther\n")] {
+        let input = f.write(&format!("{name}.sifr"), body);
+        let output = f.0.join(format!("{name}.epub"));
+        let result = Command::new(env!("CARGO_BIN_EXE_sifr"))
+            .args(["compile"]).arg(&input).args(["-f", "epub", "-o"]).arg(&output)
+            .env("SOURCE_DATE_EPOCH", "0").output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        let mut zip = zip::ZipArchive::new(fs::File::open(output).unwrap()).unwrap();
+        let mut opf = String::new();
+        zip.by_name("OEBPS/content.opf").unwrap().read_to_string(&mut opf).unwrap();
+        assert!(opf.contains("1970-01-01T00:00:00Z"));
+        let (_, rest) = opf.split_once("urn:sifr:fnv1a64:").unwrap();
+        ids.push(rest.split('<').next().unwrap().to_string());
+    }
+    assert_ne!(ids[0], ids[1]);
+}
+
+
+#[test]
+fn unbreakable_text_fails_instead_of_overflowing() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::layout_pages;
+    let f = Fixture::new();
+    let input = f.write("long.sifr", &format!("# Long\n\n{}\n", "W".repeat(1000)));
+    let doc = load_document(&input, &PluginRegistry::new()).unwrap();
+    let result = layout_pages(&doc, &mut FontSystem::new());
+    assert!(matches!(result, Err(message) if message.contains("Unbreakable text")));
+}
+
+#[test]
+fn output_cannot_overwrite_source_or_included_file() {
+    let f = Fixture::new();
+    let included = f.write("chapter.sifr", "Chapter\n");
+    let entry = f.write("book.sifr", "@include(chapter.sifr)\n");
+    for target in [&entry, &included] {
+        let original = fs::read(target).unwrap();
+        let result = compile(&entry, "html", target);
+        assert!(!result.status.success());
+        assert_eq!(fs::read(target).unwrap(), original);
+    }
+}
+
+#[test]
+fn long_statblock_wraps_inside_card() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let action = "Dragon breath and magic. ".repeat(20);
+    f.write("data.toml", &format!("[monsters.dragon]\nname = \"Dragon\"\nkind = \"Monster\"\nac = 10\nhp = 20\nstats = \"STR 10\"\naction = \"{action}\"\n"));
+    let entry = f.write("book.sifr", "@data(data.toml)\n@StatBlock(id=\"dragon\")\n");
+    let doc = load_document(&entry, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let lines: Vec<_> = pages.iter().flat_map(|page| page.iter()).filter_map(|cmd| {
+        if let DrawCmd::RichLine { spans, .. } = cmd { Some(plain_text(spans)) } else { None }
+    }).collect();
+    assert!(lines.len() > 5);
+    assert_eq!(lines.join(" ").matches("Dragon breath and magic.").count(), 20);
+}
+
+#[test]
+fn circle_only_page_break_is_preserved() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::layout_pages;
+    let f = Fixture::new();
+    let entry = f.write("book.sifr", "@circle(cx=100, cy=100, r=30)\n@pagebreak\n# Next\n");
+    let doc = load_document(&entry, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 2);
+}
+
+
+#[test]
+fn opt_in_timings_report_startup_and_compile_stages() {
+    let fixture = Fixture::new();
+    let source = fixture.write("timings.sifr", "# Timings\n\nHello world\n");
+    let target = fixture.0.join("timings.html");
+    let result = Command::new(env!("CARGO_BIN_EXE_sifr"))
+        .arg("compile")
+        .arg(&source)
+        .args(["-f", "html", "-o"])
+        .arg(&target)
+        .arg("--timings")
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    let stages: Vec<_> = stderr.lines().filter(|line| line.starts_with("sifr-timings ")).collect();
+    assert_eq!(stages.len(), 2);
+    assert!(stages[0].contains("startup_ms="));
+    for key in ["parse_ms=", "layout_ms=0.000", "render_ms=", "compile_ms="] {
+        assert!(stages[1].contains(key), "missing {key}: {}", stages[1]);
+    }
+}

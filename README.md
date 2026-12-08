@@ -49,14 +49,14 @@
 
 ### من المصدر
 ```bash
-git clone https://github.com/yourname/sifr
+git clone https://github.com/fnx-software/sifr.git
 cd sifr
 cargo build --release
 # executable في target/release/sifr
 ```
 
 ### المتطلبات
-- Rust 1.75+
+- Rust stable (minimum supported Rust version not yet verified)
 - (اختياري) مجلد `fonts/` للخطوط المخصصة
 
 ---
@@ -241,7 +241,7 @@ cargo clippy          # lint
 
 انظر [`FEATURES.md`](./FEATURES.md) للتفاصيل الكاملة.
 
-**v0.4 (الحالي)**: Markdown كامل + توثيق
+**v0.4 (قيد التطوير)**: Markdown كامل + توثيق
 **v0.5**: Components system + Layout engine
 **v0.6**: Interactive HTML + GUI
 
@@ -259,3 +259,76 @@ MIT License — انظر `LICENSE`.
 - [krilla](https://github.com/Lauriatus/krilla) — توليد PDF
 - [tiny-skia](https://github.com/linebender/tiny-skia) — rasterization
 - [Typst](https://typst.app) — الإلهام (ولكن بمسار مختلف)
+
+### Current export limitations
+
+PDF/PNG currently support the v0.3 paged block set. Advanced Markdown blocks (images, tables, code blocks, blockquotes and horizontal rules) require further paged-layout work; the CLI now fails explicitly instead of dropping those blocks. EPUB image packaging and custom plugin rendering are not implemented. Legacy Sifr `*bold*` and `_italic_` remain supported. Unicode first-strong direction is used for automatic paragraph direction; visual bidi validation is still required.
+
+EPUB uses a deterministic, non-cryptographic content fingerprint as a fallback identifier. The modification time is generated in UTC; set `SOURCE_DATE_EPOCH` to reproduce timestamps. Publisher-supplied publication identifiers and explicit language metadata remain future work.
+
+
+## Performance and development builds
+
+```bash
+cargo check --locked --all-targets   # quick feedback without linking
+cargo build --locked                 # normal incremental development
+cargo build --locked --release       # production, unchanged optimization
+python3 scripts/benchmark.py --candidate target/release/sifr --profile-candidate
+```
+
+For a valid before/after comparison, build the baseline commit `8152923`
+and the current revision in separate target directories:
+
+```bash
+BENCH=$(mktemp -d)
+git worktree add --detach "$BENCH/baseline" 815292307ae3b21cc10f6616e0f2aafb9eebe071
+cargo build --locked --release --manifest-path "$BENCH/baseline/Cargo.toml" --target-dir "$BENCH/target-baseline"
+cargo build --locked --release
+python3 scripts/benchmark.py --baseline "$BENCH/target-baseline/release/sifr" --candidate target/release/sifr --runs 5 --profile-candidate
+git worktree remove "$BENCH/baseline"
+```
+
+The harness prints SHA-256 fingerprints and rejects byte-identical executables.
+The benchmark reports median whole-process PDF, HTML and EPUB export time;
+candidate stage profiling is a separate untimed diagnostic run.
+Run `sifr compile example/book.sifr -f pdf --timings` to inspect startup, parsing,
+layout and rendering. Startup includes argument parsing and font/cache initialization;
+render includes serialization and output writing. The compile timer excludes startup.
+
+The optional `fast` Cargo profile remains available for repeated builds but uses
+its own target directory and compiles all dependencies on first use. It is not a
+proven cold-build acceleration. Do not compare a cold custom-profile build with a
+cached release build; measure the same revisions under comparable cache conditions.
+
+CI benchmark timing is informational, not a flaky pass/fail threshold.
+
+The paged flow uses adaptive prefix search with exact contextual line measurements,
+a bounded per-document width cache and reusable shaping buffer. Each selected line
+is measured to fit and its adjacent longer prefix is checked when one exists.
+For unusual non-monotonic font shaping, line breaks may differ from exhaustive
+greedy scanning; multilingual regression tests compare representative cases. PDF and PNG shape each
+rendered line once, and semantic exports no longer initialize system fonts.
+Unbreakable words wider than a clear line now fail explicitly instead of
+overflowing; automatic grapheme splitting is not implemented.
+
+For isolating the adaptive line-breaking change, compare against commit `bb6a46a`
+instead of `8152923`. The CI benchmark now uses that verified intermediate revision.
+
+### PDF glyph batching
+
+The PDF renderer batches adjacent single-byte printable ASCII glyphs only when
+font, font size, baseline, logical cluster adjacency and forward position agree.
+Advances come from the shaper's positioned glyphs. Complex clusters, ligatures
+and reordered Arabic glyphs retain the single-glyph path. No new dependency.
+
+CI compares the candidate to commit `621fd0c` using Poppler extracted text,
+page counts and raster differences on a representative two-page bilingual fixture:
+
+```bash
+python3 scripts/verify_pdf_parity.py --baseline /path/to/sifr-before --candidate target/release/sifr
+```
+
+The parity script requires `pdftotext` and `pdftoppm`. It normalizes extracted
+whitespace and allows a small raster rounding tolerance. It is not exhaustive
+Unicode, accessibility, or print conformance testing. Do not claim a speedup
+or full parity until the new gates pass.
