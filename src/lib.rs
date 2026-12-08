@@ -3,6 +3,7 @@ pub mod cli;
 pub mod parser;
 pub mod renderer;
 pub mod theme;
+pub mod templates;
 pub mod layout;
 pub mod plugin;
 pub mod utils;

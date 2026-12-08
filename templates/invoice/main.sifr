@@ -1,0 +1,31 @@
+@theme(theme.toml)
+
+# INVOICE
+
+**Invoice No.** INV-0001
+
+**Issue date:** YYYY-MM-DD
+
+@grid[columns=2,gap=16]
+@cell **From:** Your business
+@cell **Bill to:** Client name
+@endgrid
+
+## Items
+
+| Description | Qty | Unit USD | Amount USD |
+|---|---|---|---|
+| Design service | 2 | 50.00 | 100.00 |
+| Consultation | 1 | 25.00 | 25.00 |
+
+---
+
+| Summary | USD |
+|---|---|
+| Subtotal | 125.00 |
+| Tax | 0.00 |
+| Total | 125.00 |
+
+**Payment terms:** Due within 30 days.
+
+// These are literal example amounts. Validate all totals and taxes in your accounting system.

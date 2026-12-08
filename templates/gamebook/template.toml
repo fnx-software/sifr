@@ -1,0 +1,7 @@
+schema = 1
+id = "gamebook"
+title = "Gamebook"
+description = "Read-and-choose narrative with numbered scenes; not a game runtime"
+entry = "main.sifr"
+formats = ["html","pdf","epub"]
+files = ["main.sifr","theme.toml"]

@@ -1,0 +1,17 @@
+[publication]
+title = "The Forgotten Vault"
+language = "en"
+description = "Original sample tabletop adventure."
+
+[monsters.guardian]
+name = "Vault Guardian"
+kind = "Construct"
+ac = 14
+hp = 36
+stats = "STR 14 | DEX 10"
+action = "Protects the archive."
+
+[components.reward]
+columns = 2
+gap = 10.0
+cells = ["**{{name}}**", "{{value}}"]

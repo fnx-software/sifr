@@ -1,0 +1,7 @@
+schema = 1
+id = "static-site"
+title = "Static page"
+description = "Single-page responsive HTML content; no routing or multi-page site builder"
+entry = "main.sifr"
+formats = ["html"]
+files = ["main.sifr","theme.toml"]

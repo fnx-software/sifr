@@ -24,3 +24,5 @@ This candidate retains the existing declarative syntax. It is not a promise of c
 - Development follow-up: optional shared soft text/card shadows; adopt Rust + Tauri for Studio, retain one Rust document engine.
 
 - Consolidate the feature status matrix; retain historical milestones in Git/Actions instead of conflicting checklists. Reuse shaped PNG text for both shadow and foreground, and independently test each shadow type.
+
+- Add eleven embedded starter templates, a bounded local pack format, `templates` and `new` commands, and advertised-format regression checks. No new rendering dependencies or domain-specific engines.

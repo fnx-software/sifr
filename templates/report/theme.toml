@@ -1,0 +1,10 @@
+font_family = "Arial"
+page_size = "a4"
+dir = "auto"
+paragraph_dir = "auto"
+margin = 48.0
+font_size = 12.0
+line_height = 19.0
+accent_color = [27,77,105]
+card_bg = [231,241,245]
+page_numbers = true

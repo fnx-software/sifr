@@ -1,0 +1,12 @@
+font_family = "Arial"
+page_size = "custom"
+page_width = 432.0
+page_height = 648.0
+dir = "auto"
+paragraph_dir = "auto"
+margin = 42.0
+font_size = 13.5
+line_height = 21.0
+accent_color = [89,40,49]
+card_bg = [245,242,235]
+page_numbers = true

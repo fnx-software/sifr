@@ -1,0 +1,7 @@
+schema = 1
+id = "documentation"
+title = "Documentation"
+description = "Technical guide with sections, code blocks and contents"
+entry = "main.sifr"
+formats = ["html","pdf","epub"]
+files = ["main.sifr","theme.toml"]

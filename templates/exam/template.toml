@@ -1,0 +1,7 @@
+schema = 1
+id = "exam"
+title = "Exam"
+description = "Printable question sheet, manually reviewed and graded"
+entry = "main.sifr"
+formats = ["pdf","docx"]
+files = ["main.sifr","theme.toml"]

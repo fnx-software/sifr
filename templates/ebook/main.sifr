@@ -1,0 +1,20 @@
+@theme(theme.toml)
+@data(data.toml)
+
+# A Short Guide {#intro}
+
+@toc[title=Contents,depth=2]
+
+## Introduction
+
+This chapter introduces your subject.
+
+@pagebreak
+
+## Next steps
+
+Explain the next concept in short paragraphs.
+
+## Further reading
+
+- Add your sources and references here.

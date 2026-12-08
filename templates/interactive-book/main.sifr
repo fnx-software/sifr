@@ -1,0 +1,19 @@
+@theme(theme.toml)
+
+# The Art of Learning {#intro}
+
+Read each section and reveal the additional material.
+
+@tabs[title=Language,selected=1]
+@tab[label=English,text=Learn at your own pace.]
+@tab[label=العربية,text=تعلّم وفق سرعتك الخاصة.]
+@endtabs
+
+## Practice
+
+@accordion[title=Show explanation,text=Practice and review help consolidate knowledge.]
+
+@chart[title=Example progress,unit=points]
+@bar[label=Week one,value=30]
+@bar[label=Week two,value=50]
+@endchart
