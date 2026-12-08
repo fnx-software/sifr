@@ -53,7 +53,7 @@ pub(crate) fn doc_is_rtl(doc: &LoadedDoc) -> bool {
     }
     doc.blocks.iter().any(|b| match b {
         Block::Heading { spans, .. } | Block::Paragraph(spans) | Block::ListItem { spans, .. } => {
-            crate::parser::markdown::detect_rtl(spans, None)
+            crate::parser::detect_rtl(spans, None)
         }
         _ => false,
     })
@@ -169,7 +169,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], forced_dir: Option<&str>) ->
                     body.push_str(if *ordered { "<ol>\n" } else { "<ul>\n" });
                     active_list = Some(*ordered);
                 }
-                let dir_attr = if crate::parser::markdown::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
+                let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
                 body.push_str(&format!("  <li{dir_attr}>{}</li>\n", spans_to_html(spans)));
             }
             _ => {
@@ -177,11 +177,11 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], forced_dir: Option<&str>) ->
                 match b {
                     Block::Heading { level, spans } => {
                         let tag = format!("h{}", (*level).clamp(1, 5));
-                        let dir_attr = if crate::parser::markdown::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
+                        let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
                         body.push_str(&format!("<{tag}{dir_attr}>{}</{tag}>\n", spans_to_html(spans)));
                     }
                     Block::Paragraph(spans) => {
-                        let dir_attr = if crate::parser::markdown::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
+                        let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
                         body.push_str(&format!("<p{dir_attr}>{}</p>\n", spans_to_html(spans)));
                     }
                     Block::Circle { r, .. } => {
@@ -233,7 +233,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], forced_dir: Option<&str>) ->
                     Block::HorizontalRule => {
                         body.push_str("<hr />\n");
                     }
-                    Block::PluginBlock { plugin_name, data } => {
+                   Block::PluginBlock { plugin_name: _, data: _ } =>  {
                         // TODO: Implement plugin rendering
                     }
                     Block::ListItem { .. } => {}

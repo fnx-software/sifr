@@ -1,7 +1,13 @@
-pub(crate) mod markdown;
+mod markdown;
 mod commands;
 
-pub use markdown::{detect_rtl, plain_text};
+// إعادة تصدير الدوال لتكون عامة على مستوى وحدة parser
+pub use markdown::{
+    detect_rtl, plain_text, parse_inline_spans, parse_heading,
+    parse_ordered_list_item, parse_table_row, is_table_separator,
+    parse_blockquote_line, parse_image_line, parse_code_fence,
+};
+
 pub use commands::*;
 
 use std::collections::{HashMap, HashSet};
@@ -44,7 +50,6 @@ pub enum Block {
     Table { headers: Vec<Vec<RichSpan>>, rows: Vec<Vec<Vec<RichSpan>>> },
     Blockquote(Vec<Block>),
     HorizontalRule,
-    // Plugin-provided blocks
     PluginBlock { plugin_name: String, data: HashMap<String, String> },
 }
 
@@ -56,6 +61,7 @@ pub struct LoadedDoc {
 }
 
 pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Result<LoadedDoc, String> {
+    // (نفس دالة load_document السابقة بدون تغيير)
     let mut visited = HashSet::new();
     let mut watched_files = Vec::new();
     let mut blocks = Vec::new();
@@ -106,21 +112,9 @@ fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) {
             "size" => theme.page_size = v.clone(),
             "font" | "font_family" => theme.font_family = Some(v.clone()),
             "dir" | "direction" => theme.dir = Some(v.clone()),
-            "margin" => {
-                if let Ok(n) = v.parse::<f32>() {
-                    theme.margin = n;
-                }
-            }
-            "font_size" | "text_size" => {
-                if let Ok(n) = v.parse::<f32>() {
-                    theme.font_size = n;
-                }
-            }
-            "line_height" => {
-                if let Ok(n) = v.parse::<f32>() {
-                    theme.line_height = n;
-                }
-            }
+            "margin" => { if let Ok(n) = v.parse::<f32>() { theme.margin = n; } }
+            "font_size" | "text_size" => { if let Ok(n) = v.parse::<f32>() { theme.font_size = n; } }
+            "line_height" => { if let Ok(n) = v.parse::<f32>() { theme.line_height = n; } }
             _ => {}
         }
     }

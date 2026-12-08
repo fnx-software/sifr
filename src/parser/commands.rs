@@ -1,6 +1,8 @@
-use super::{Block, RichSpan, parse_inline_spans, parse_heading, parse_ordered_list_item, 
-            parse_table_row, is_table_separator, parse_blockquote_line, parse_image_line, 
-            parse_code_fence};
+use super::{
+    Block, RichSpan, parse_inline_spans, parse_heading, parse_ordered_list_item,
+    parse_table_row, is_table_separator, parse_blockquote_line, parse_image_line,
+    parse_code_fence,
+};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use crate::plugin::PluginRegistry;
@@ -9,16 +11,12 @@ pub fn parse_kv_block(raw: &str) -> Vec<(String, String)> {
     let mut pairs = Vec::new();
     for line in raw.split(&['\n', ','][..]) {
         let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
+        if trimmed.is_empty() { continue; }
         let sep_idx = trimmed.find(':').into_iter().chain(trimmed.find('=')).min();
         if let Some(pos) = sep_idx {
             let k = trimmed[..pos].trim().to_lowercase();
             let v = trimmed[pos + 1..].trim().trim_matches('"').trim_matches('\'').to_string();
-            if !k.is_empty() {
-                pairs.push((k, v));
-            }
+            if !k.is_empty() { pairs.push((k, v)); }
         }
     }
     pairs
@@ -71,31 +69,17 @@ pub fn parse_sifr_recursive(
     while i < lines.len() {
         let line = lines[i].trim();
         
-        if line.is_empty() {
-            flush_para(&mut para_buf, blocks);
-            i += 1;
-            continue;
-        }
+        if line.is_empty() { flush_para(&mut para_buf, blocks); i += 1; continue; }
+        if line.starts_with("//") { i += 1; continue; }
         
-        if line.starts_with("//") {
-            i += 1;
-            continue;
-        }
-        
-        // Multi-line commands: @page[ ... ]
         if line.starts_with('@') && line.contains('[') && !line.contains(']') {
             flush_para(&mut para_buf, blocks);
             let mut combined = line.to_string();
             while i + 1 < lines.len() && !combined.contains(']') {
-                i += 1;
-                combined.push('\n');
-                combined.push_str(lines[i]);
+                i += 1; combined.push('\n'); combined.push_str(lines[i]);
             }
             let cmd_name = combined.split('[').next().unwrap_or("").trim();
-            let inner = combined
-                .find('[')
-                .and_then(|a| combined.rfind(']').map(|b| &combined[a + 1..b]))
-                .unwrap_or("");
+            let inner = combined.find('[').and_then(|a| combined.rfind(']').map(|b| &combined[a + 1..b])).unwrap_or("");
             let pairs = parse_kv_block(inner);
             
             match cmd_name {
@@ -104,32 +88,21 @@ pub fn parse_sifr_recursive(
                     let (mut cx, mut cy, mut r, mut pad) = (155.0_f32, -1.0_f32, 90.0_f32, 14.0_f32);
                     for (k, v) in pairs {
                         if let Ok(val) = v.parse::<f32>() {
-                            match k.as_str() {
-                                "cx" => cx = val,
-                                "cy" => cy = val,
-                                "r" => r = val,
-                                "pad" => pad = val,
-                                _ => {}
-                            }
+                            match k.as_str() { "cx" => cx = val, "cy" => cy = val, "r" => r = val, "pad" => pad = val, _ => {} }
                         }
                     }
                     blocks.push(Block::Circle { cx, cy, r, pad });
                 }
                 _ => {
-                    // Check if it's a plugin command
                     if let Some(plugin_name) = cmd_name.strip_prefix('@') {
                         if plugin_registry.has_plugin(plugin_name) {
                             let data: HashMap<String, String> = pairs.into_iter().collect();
-                            blocks.push(Block::PluginBlock {
-                                plugin_name: plugin_name.to_string(),
-                                data,
-                            });
+                            blocks.push(Block::PluginBlock { plugin_name: plugin_name.to_string(), data });
                         }
                     }
                 }
             }
-            i += 1;
-            continue;
+            i += 1; continue;
         }
         
         if line.starts_with("@page[") {
@@ -138,16 +111,7 @@ pub fn parse_sifr_recursive(
         } else if line.starts_with("@include(") {
             flush_para(&mut para_buf, blocks);
             let rel = extract_arg(line);
-            parse_sifr_recursive(
-                &parent_dir.join(rel),
-                visited,
-                watched,
-                blocks,
-                theme_path,
-                page_overrides,
-                doc_title,
-                plugin_registry,
-            )?;
+            parse_sifr_recursive(&parent_dir.join(rel), visited, watched, blocks, theme_path, page_overrides, doc_title, plugin_registry)?;
         } else if line.starts_with("@theme(") {
             flush_para(&mut para_buf, blocks);
             *theme_path = Some(parent_dir.join(extract_arg(line)));
@@ -159,13 +123,7 @@ pub fn parse_sifr_recursive(
             let (mut cx, mut cy, mut r, mut pad) = (155.0_f32, -1.0_f32, 90.0_f32, 14.0_f32);
             for (k, v) in parse_kv_block(&extract_arg(line)) {
                 if let Ok(val) = v.parse::<f32>() {
-                    match k.as_str() {
-                        "cx" => cx = val,
-                        "cy" => cy = val,
-                        "r" => r = val,
-                        "pad" => pad = val,
-                        _ => {}
-                    }
+                    match k.as_str() { "cx" => cx = val, "cy" => cy = val, "r" => r = val, "pad" => pad = val, _ => {} }
                 }
             }
             blocks.push(Block::Circle { cx, cy, r, pad });
@@ -173,7 +131,7 @@ pub fn parse_sifr_recursive(
             flush_para(&mut para_buf, blocks);
             let spans = parse_inline_spans(text);
             if level == 1 && doc_title.is_none() {
-                *doc_title = Some(crate::parser::markdown::plain_text(&spans));
+                *doc_title = Some(super::plain_text(&spans));
             }
             blocks.push(Block::Heading { level, spans });
         } else if let Some((num, text)) = parse_ordered_list_item(line) {
@@ -193,18 +151,12 @@ pub fn parse_sifr_recursive(
             let mut code_lines = Vec::new();
             i += 1;
             while i < lines.len() {
-                if parse_code_fence(lines[i]).is_some() && lines[i].trim().starts_with("```") && lines[i].trim().len() == 3 {
-                    break;
-                }
+                if parse_code_fence(lines[i]).is_some() && lines[i].trim().starts_with("```") && lines[i].trim().len() == 3 { break; }
                 code_lines.push(lines[i]);
                 i += 1;
             }
             blocks.push(Block::CodeBlock { lang, code: code_lines.join("\n") });
-        } else if (line == "---" || line == "***" || line == "___"
-            || (line.len() >= 3 && line.chars().all(|c| c == '-' || c == ' '))
-            || (line.len() >= 3 && line.chars().all(|c| c == '*' || c == ' ')))
-            && line.chars().filter(|&c| c == '-' || c == '*').count() >= 3
-        {
+        } else if (line == "---" || line == "***" || line == "___" || (line.len() >= 3 && line.chars().all(|c| c == '-' || c == ' ')) || (line.len() >= 3 && line.chars().all(|c| c == '*' || c == ' '))) && line.chars().filter(|&c| c == '-' || c == '*').count() >= 3 {
             flush_para(&mut para_buf, blocks);
             blocks.push(Block::HorizontalRule);
         } else if parse_blockquote_line(line).is_some() {
@@ -214,9 +166,7 @@ pub fn parse_sifr_recursive(
                 if let Some(inner) = parse_blockquote_line(lines[i]) {
                     quote_blocks.push(Block::Paragraph(parse_inline_spans(inner)));
                     i += 1;
-                } else {
-                    break;
-                }
+                } else { break; }
             }
             blocks.push(Block::Blockquote(quote_blocks));
             continue;
@@ -226,36 +176,21 @@ pub fn parse_sifr_recursive(
             let mut rows: Vec<Vec<Vec<RichSpan>>> = Vec::new();
             while i < lines.len() {
                 let cur = lines[i].trim();
-                if !cur.starts_with('|') || !cur.ends_with('|') {
-                    break;
-                }
-                if is_table_separator(cur) {
-                    i += 1;
-                    continue;
-                }
+                if !cur.starts_with('|') || !cur.ends_with('|') { break; }
+                if is_table_separator(cur) { i += 1; continue; }
                 if let Some(cells) = parse_table_row(cur) {
-                    if headers.is_none() {
-                        headers = Some(cells);
-                    } else {
-                        rows.push(cells);
-                    }
+                    if headers.is_none() { headers = Some(cells); } else { rows.push(cells); }
                 }
                 i += 1;
             }
-            if let Some(h) = headers {
-                blocks.push(Block::Table { headers: h, rows });
-            }
+            if let Some(h) = headers { blocks.push(Block::Table { headers: h, rows }); }
             continue;
         } else {
-            if !para_buf.is_empty() {
-                para_buf.push(' ');
-            }
+            if !para_buf.is_empty() { para_buf.push(' '); }
             para_buf.push_str(line);
         }
-        
         i += 1;
     }
-    
     flush_para(&mut para_buf, blocks);
     visited.remove(&canonical);
     Ok(())

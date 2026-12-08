@@ -244,7 +244,7 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Vec<Vec<Dr
                 if cursor_y + h_lh + 14.0 > max_y {
                     push_new_page(&mut pages, &mut cmds, &mut cursor_y, &mut obstacles);
                 }
-                let rtl = crate::parser::markdown::detect_rtl(spans, theme.dir.as_deref());
+                let rtl = crate::parser::detect_rtl(spans, theme.dir.as_deref());
                 let bold_spans: Vec<RichSpan> = spans
                     .iter()
                     .map(|s| RichSpan { text: s.text.clone(), bold: true, italic: s.italic, strikethrough: s.strikethrough, code: s.code, link: s.link.clone() })
@@ -266,7 +266,7 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Vec<Vec<Dr
                 }
             }
             Block::Paragraph(spans) => {
-                let rtl = crate::parser::markdown::detect_rtl(spans, theme.dir.as_deref());
+                let rtl = crate::parser::detect_rtl(spans, theme.dir.as_deref());
                 layout_wrapped_spans(
                     spans, 0.0, 0.0, theme.font_size, theme.line_height, theme.text_color, rtl, 9.0,
                     &mut pages, &mut cmds, &mut cursor_y, &mut obstacles,
@@ -276,7 +276,7 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Vec<Vec<Dr
                 if cursor_y + theme.line_height > max_y {
                     push_new_page(&mut pages, &mut cmds, &mut cursor_y, &mut obstacles);
                 }
-                let rtl = crate::parser::markdown::detect_rtl(spans, theme.dir.as_deref());
+                let rtl = crate::parser::detect_rtl(spans, theme.dir.as_deref());
                 let marker = if *ordered { format!("{index}.") } else { "•".to_string() };
                 let (m_start, m_end) = if rtl {
                     (page_w - theme.margin - 22.0, page_w - theme.margin)
@@ -304,19 +304,19 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Vec<Vec<Dr
                 cmds.push(DrawCmd::Circle { cx: *cx, cy: actual_cy, r: *r, color: theme.shape_color });
                 obstacles.push(CircleObstacle { cx: *cx, cy: actual_cy, r: *r, padding: *pad });
             }
-            Block::Image { path: _, alt: _, width: _, caption: _ } =>  {
+            Block::Image { path: _, alt: _, width: _, caption: _ } => {
                 // TODO: Implement image rendering
                 // For now, skip
             }
-            Block::CodeBlock { lang, code } => {
+            Block::CodeBlock { lang: _, code: _ } => {
                 // TODO: Implement code block rendering
                 // For now, skip
             }
-            Block::Table { headers, rows } => {
+            Block::Table { headers: _, rows: _ } => {
                 // TODO: Implement table rendering
                 // For now, skip
             }
-            Block::Blockquote(inner) => {
+            Block::Blockquote(_inner) => {
                 // TODO: Implement blockquote rendering
                 // For now, skip
             }
@@ -324,7 +324,7 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Vec<Vec<Dr
                 // TODO: Implement horizontal rule rendering
                 // For now, skip
             }
-            Block::PluginBlock { plugin_name, data } => {
+            Block::PluginBlock { plugin_name: _, data: _ } => {
                 // TODO: Implement plugin block rendering
                 // For now, skip
             }
