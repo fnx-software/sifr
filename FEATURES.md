@@ -145,3 +145,13 @@
 - [ ] Confirm glyph batching tests, benchmark versus 621fd0c, and representative parity.
 - [ ] Full visual RTL and print conformance validation.
 - [ ] Compare cold and warm Cargo build profiles under equivalent conditions.
+
+## Incremental layout (live preview foundation)
+
+- [x] Add exact structural prefix comparison and safe block checkpoints.
+- [x] Reuse PDF/PNG watch layout; invalidate on theme and data changes.
+- [x] Preserve last valid layout on errors; allow `watch --full-layout`.
+- [x] Add differential full-vs-incremental layout tests and warm benchmark.
+- [ ] Verify CI, macOS tests and measured warm-layout speedup.
+- [ ] Incremental parsing, suffix convergence, and incremental rendering.
+- [ ] Live preview interface and full visual/print conformance.

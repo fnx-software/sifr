@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand, ValueEnum};
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -24,6 +25,9 @@ pub enum Commands {
     /// Watch file and recompile on changes
     Watch {
         input: PathBuf,
+        /// Disable layout reuse and reflow the entire document after every edit.
+        #[arg(long)]
+        full_layout: bool,
         #[arg(short, long, value_enum, default_value_t = OutputFormat::Pdf)]
         format: OutputFormat,
         #[arg(short, long)]
@@ -46,7 +50,7 @@ use std::time::{Duration, Instant, SystemTime};
 use cosmic_text::{FontSystem, SwashCache};
 use crate::parser::{load_document, Block};
 use crate::plugin::PluginRegistry;
-use crate::layout::layout_pages;
+use crate::layout::{layout_pages, LayoutCache};
 use crate::renderer::{PdfRenderer, PngRenderer, HtmlRenderer, EpubRenderer, Renderer};
 
 fn default_output_path(input: &Path, format: OutputFormat) -> PathBuf {
@@ -66,7 +70,7 @@ pub fn compile_once(
     font_system: &mut FontSystem,
     swash_cache: &mut SwashCache,
 ) -> Result<(Vec<PathBuf>, PathBuf, u128), String> {
-    compile_inner(input, format, output, Some(font_system), Some(swash_cache), false)
+    compile_inner(input, format, output, Some(font_system), Some(swash_cache), None, false)
 }
 
 fn compile_inner(
@@ -75,6 +79,7 @@ fn compile_inner(
     output: Option<&Path>,
     font_system: Option<&mut FontSystem>,
     swash_cache: Option<&mut SwashCache>,
+    layout_cache: Option<&mut LayoutCache>,
     timings: bool,
 ) -> Result<(Vec<PathBuf>, PathBuf, u128), String> {
     let t0 = Instant::now();
@@ -88,24 +93,27 @@ fn compile_inner(
     }
     let parse = t0.elapsed();
     let mut layout = Duration::ZERO;
+    let mut reuse = None;
     let render_start;
     match format {
-        OutputFormat::Pdf => {
+        OutputFormat::Pdf | OutputFormat::Png => {
             let font_system = font_system.ok_or("Missing font system")?;
             let start = Instant::now();
-            let pages = layout_pages(&doc, font_system)?;
+            let pages = if let Some(cache) = layout_cache {
+                let (pages, stats) = cache.update(&doc, font_system)?;
+                reuse = Some(stats);
+                Cow::Borrowed(pages)
+            } else {
+                Cow::Owned(layout_pages(&doc, font_system)?)
+            };
             layout = start.elapsed();
             render_start = Instant::now();
-            PdfRenderer::render(&doc, &pages, &out_path, font_system)?;
-        }
-        OutputFormat::Png => {
-            let font_system = font_system.ok_or("Missing font system")?;
-            let swash_cache = swash_cache.ok_or("Missing raster cache")?;
-            let start = Instant::now();
-            let pages = layout_pages(&doc, font_system)?;
-            layout = start.elapsed();
-            render_start = Instant::now();
-            PngRenderer::render(&doc, &pages, &out_path, font_system, swash_cache)?;
+            if format == OutputFormat::Pdf {
+                PdfRenderer::render(&doc, &pages, &out_path, font_system)?;
+            } else {
+                let swash_cache = swash_cache.ok_or("Missing raster cache")?;
+                PngRenderer::render(&doc, &pages, &out_path, font_system, swash_cache)?;
+            }
         }
         OutputFormat::Html => {
             render_start = Instant::now();
@@ -124,6 +132,12 @@ fn compile_inner(
             "sifr-timings parse_ms={:.3} layout_ms={:.3} render_ms={:.3} compile_ms={:.3}",
             ms(parse), ms(layout), ms(render), ms(total),
         );
+        if let Some(stats) = reuse {
+            eprintln!(
+                "sifr-layout reused_blocks={} total_blocks={} reused_pages={}",
+                stats.reused_blocks, stats.total_blocks, stats.reused_pages,
+            );
+        }
     }
     Ok((doc.watched_files, out_path, total.as_millis()))
 }
@@ -154,7 +168,7 @@ pub fn run() {
     
     match cli.command {
         Commands::Compile { input, format, output } => {
-            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), cli.timings) {
+            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), None, cli.timings) {
                 Ok((_, out, ms)) => println!("✅ تم البناء خلال {ms}ms -> {}", out.display()),
                 Err(e) => {
                     eprintln!("❌ {e}");
@@ -162,9 +176,10 @@ pub fn run() {
                 }
             }
         }
-        Commands::Watch { input, format, output } => {
+        Commands::Watch { input, format, output, full_layout } => {
+            let mut layout_cache = (!full_layout && matches!(format, OutputFormat::Pdf | OutputFormat::Png)).then(LayoutCache::default);
             let mut watched = vec![fs::canonicalize(&input).unwrap_or_else(|_| input.clone())];
-            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), cli.timings) {
+            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), layout_cache.as_mut(), cli.timings) {
                 Ok((files, out, ms)) => {
                     watched = files;
                     println!("✅ تم البناء الأول خلال {ms}ms -> {}", out.display());
@@ -180,7 +195,7 @@ pub fn run() {
                 
                 if current_stamps != last_stamps {
                     thread::sleep(Duration::from_millis(40));
-                    match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), cli.timings) {
+                    match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), layout_cache.as_mut(), cli.timings) {
                         Ok((files, out, ms)) => {
                             watched = files;
                             last_stamps = watched.iter().map(|p| file_stamp(p)).collect();

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use cosmic_text::FontSystem;
 use crate::parser::{detect_rtl, Block, LoadedDoc, Monster, RichSpan};
 use crate::theme::Theme;
@@ -13,7 +14,18 @@ struct LineStyle {
     rtl: bool,
 }
 
-struct PageFlow<'a, 'f> {
+// A checkpoint is valid only between complete blocks and with no active
+// page obstacles. It refers to a prefix of a finished layout, not a copy
+// of the accumulated commands.
+#[derive(Clone, Copy)]
+pub(super) struct FlowCheckpoint {
+    pub(super) blocks: usize,
+    pub(super) finished_pages: usize,
+    command_count: usize,
+    y: f32,
+}
+
+pub(super) struct PageFlow<'a, 'f> {
     theme: &'a Theme,
     fonts: &'f mut FontSystem,
     measure: WidthMeasurer<'a>,
@@ -26,7 +38,7 @@ struct PageFlow<'a, 'f> {
 }
 
 impl<'a, 'f> PageFlow<'a, 'f> {
-    fn new(theme: &'a Theme, fonts: &'f mut FontSystem) -> Self {
+    pub(super) fn new(theme: &'a Theme, fonts: &'f mut FontSystem) -> Self {
         let (width, height) = theme.page_dimensions();
         let measure = WidthMeasurer::new(fonts, theme.font_family.as_deref());
         let mut flow = Self {
@@ -226,39 +238,69 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         self.y = top + card_height + 18.0;
         Ok(())
     }
-}
 
-pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec<Vec<DrawCmd>>, String> {
-    doc.theme.validate()?;
-    let mut flow = PageFlow::new(&doc.theme, font_system);
-    for block in &doc.blocks {
+    pub(super) fn push_block(
+        &mut self, block: &Block, monsters: &HashMap<String, Monster>,
+    ) -> Result<(), String> {
         match block {
             Block::PageBreak => {
-                if flow.commands.len() > 1 { flow.next_page(); }
+                if self.commands.len() > 1 { self.next_page(); }
             }
-            Block::Heading { level, spans } => flow.heading(*level, spans)?,
-            Block::Paragraph(spans) => flow.wrap(spans, flow.line_style(spans), 0.0, 0.0, 9.0, None)?,
+            Block::Heading { level, spans } => self.heading(*level, spans)?,
+            Block::Paragraph(spans) => self.wrap(spans, self.line_style(spans), 0.0, 0.0, 9.0, None)?,
             Block::ListItem { ordered, index, spans } => {
                 let marker = if *ordered { format!("{index}.") } else { "•".to_string() };
-                let style = flow.line_style(spans);
+                let style = self.line_style(spans);
                 let (left, right) = if style.rtl { (0.0, 24.0) } else { (24.0, 0.0) };
-                flow.wrap(spans, style, left, right, 4.0, Some(&marker))?;
+                self.wrap(spans, style, left, right, 4.0, Some(&marker))?;
             }
-            Block::Circle { cx, cy, r, pad } => flow.circle(*cx, *cy, *r, *pad)?,
+            Block::Circle { cx, cy, r, pad } => self.circle(*cx, *cy, *r, *pad)?,
             Block::StatBlock { id } => {
-                let monster = doc.monsters.get(id).ok_or_else(|| format!("Unknown StatBlock ID: {id}"))?;
-                flow.statblock(monster)?;
+                let monster = monsters.get(id).ok_or_else(|| format!("Unknown StatBlock ID: {id}"))?;
+                self.statblock(monster)?;
             }
             Block::Image { .. } => return Err("Images are not supported in paged output yet".to_string()),
             Block::CodeBlock { .. } | Block::Table { .. } | Block::Blockquote(_) | Block::HorizontalRule =>
                 return Err("Advanced Markdown blocks are not supported in paged output yet".to_string()),
             Block::PluginBlock { .. } => return Err("Custom plugins are not supported in paged output yet".to_string()),
         }
+        Ok(())
     }
-    flow.pages.push(flow.commands);
-    Ok(flow.pages)
+
+    pub(super) fn checkpoint(&self, blocks: usize) -> Option<FlowCheckpoint> {
+        if !self.obstacles.is_empty() {
+            return None;
+        }
+        Some(FlowCheckpoint {
+            blocks,
+            finished_pages: self.pages.len(),
+            command_count: self.commands.len(),
+            y: self.y,
+        })
+    }
+
+    pub(super) fn restore(&mut self, pages: &[Vec<DrawCmd>], checkpoint: FlowCheckpoint) {
+        // Checkpoints are private and constructed from the same page list.
+        self.pages = pages[..checkpoint.finished_pages].to_vec();
+        self.commands = pages[checkpoint.finished_pages][..checkpoint.command_count].to_vec();
+        self.y = checkpoint.y;
+        self.obstacles.clear();
+    }
+
+    pub(super) fn finish(mut self) -> Vec<Vec<DrawCmd>> {
+        self.pages.push(self.commands);
+        self.pages
+    }
 }
 
+pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec<Vec<DrawCmd>>, String> {
+    doc.theme.validate()?;
+    let mut flow = PageFlow::new(&doc.theme, font_system);
+    for block in &doc.blocks {
+        flow.push_block(block, &doc.monsters)?;
+    }
+    Ok(flow.finish())
+}
 
 #[cfg(test)]
 mod tests {

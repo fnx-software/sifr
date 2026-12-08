@@ -332,3 +332,37 @@ The parity script requires `pdftotext` and `pdftoppm`. It normalizes extracted
 whitespace and allows a small raster rounding tolerance. It is not exhaustive
 Unicode, accessibility, or print conformance testing. Do not claim a speedup
 or full parity until the new gates pass.
+
+### Incremental layout in watch mode
+
+```bash
+sifr watch example/book.sifr -f pdf --timings
+sifr watch example/book.sifr -f pdf --timings --full-layout
+```
+
+PDF and PNG watch sessions keep the last successful layout in memory.
+The engine compares parsed blocks exactly, restores the latest safe checkpoint
+before the first changed block, and reflows the remaining suffix. Checkpoints
+record page and command counts and cursor position, rather than copying every
+intermediate page. Checkpoints are recorded only when no float is active.
+Theme or data changes invalidate the entire cache. Failed layout attempts
+preserve the last valid cache. Restart watch when system or custom fonts change.
+
+With `--timings`, `sifr-layout reused_blocks=... total_blocks=... reused_pages=...`
+reports the reused prefix. Use `--full-layout` to disable reuse for comparison
+or troubleshooting. A standalone `compile` does not retain previous state.
+
+This is an incremental **layout** milestone, not incremental parsing or
+incremental PDF/PNG serialization. The whole document is still read and
+parsed, and the complete output is still rendered and written. No persistent
+cache or arbitrary mid-paragraph reuse is introduced.
+
+Run the informational release benchmark:
+
+```bash
+cargo test --locked --release --lib layout::incremental::tests::benchmark_tail_edit -- --ignored --nocapture
+```
+
+It measures warm full-layout versus cached-layout medians for repeated tail
+edits, while asserting identical drawing commands. It does not measure
+watch polling latency or end-to-end PDF writing time.

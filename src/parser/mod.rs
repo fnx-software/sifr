@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use serde::Deserialize;
 use crate::plugin::PluginRegistry;
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RichSpan {
     pub text: String,
     pub bold: bool,
@@ -39,7 +39,7 @@ impl RichSpan {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Monster {
     pub name: String,
     pub kind: String,
@@ -55,7 +55,7 @@ struct MonsterBook {
     monsters: HashMap<String, Monster>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Block {
     Heading { level: u8, spans: Vec<RichSpan> },
     Paragraph(Vec<RichSpan>),
