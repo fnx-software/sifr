@@ -1,10 +1,12 @@
 # رحلتي في المكتبة القديمة
 
 @theme(theme.toml)
+@data(monsters.toml)
 
 في أعماق المكتبة القديمة، حيث تتراكم المخطوطات...
 
 ## التنين الأحمر
 
+@StatBlock(id="red_dragon")
 
-*انظر صفحة \ref{dragon-details}*
+_بطاقة وصف التنين الأحمر._

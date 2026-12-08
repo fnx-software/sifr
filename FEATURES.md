@@ -142,7 +142,7 @@
 - [x] Adaptive prefix fitting with exact candidate measurements and differential regression tests.
 - [x] Adaptive fitting (621fd0c): 22 Rust tests pass, varied PDF 1.72x faster on macOS and 1.75x faster on Linux versus bb6a46a.
 - [x] Conservative PDF glyph batching and automated Poppler parity gate.
-- [ ] Confirm glyph batching tests, benchmark versus 621fd0c, and representative parity.
+- [x] Glyph batching (3394627): 25 Rust tests pass, representative PDF parity passes; no material speedup (1.00x).
 - [ ] Full visual RTL and print conformance validation.
 - [ ] Compare cold and warm Cargo build profiles under equivalent conditions.
 
@@ -152,6 +152,7 @@
 - [x] Reuse PDF/PNG watch layout; invalidate on theme and data changes.
 - [x] Preserve last valid layout on errors; allow `watch --full-layout`.
 - [x] Add differential full-vs-incremental layout tests and warm benchmark.
-- [ ] Verify CI, macOS tests and measured warm-layout speedup.
+- [x] Incremental layout (1d37e02): 30 Rust tests pass on macOS and Linux; warm tail-edit benchmark 73.42x and 253.04x respectively; 239/240 blocks and 43 pages reused. PDF parity passed in CI.
 - [ ] Incremental parsing, suffix convergence, and incremental rendering.
 - [ ] Live preview interface and full visual/print conformance.
+- [x] Correct quickstart/example to avoid unimplemented cross-reference syntax, include sample data, and add all-format example regression test (verification pending).

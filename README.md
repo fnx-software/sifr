@@ -76,7 +76,7 @@ cargo build --release
 
 @StatBlock(id="red_dragon")
 
-*انظر صفحة \ref{dragon-details}*
+_بطاقة وصف التنين الأحمر._
 ```
 
 ### 2. ملف `theme.toml`:
@@ -120,6 +120,8 @@ sifr watch book.sifr -f pdf
 ```
 
 ---
+
+**ملاحظة:** الإحالات إلى الصفحات مثل `\ref{dragon-details}`، وتعريف المراجع وأرقام الصفحات التلقائية، ما زالت ضمن خارطة الطريق وليست جزءًا من الصيغة المدعومة حاليًا. المثال أعلاه وملفات `example/` يستخدمان الميزات المنفذة فقط.
 
 ## 📚 صيغة Sifr
 
@@ -366,3 +368,18 @@ cargo test --locked --release --lib layout::incremental::tests::benchmark_tail_e
 It measures warm full-layout versus cached-layout medians for repeated tail
 edits, while asserting identical drawing commands. It does not measure
 watch polling latency or end-to-end PDF writing time.
+
+#### Verified warm-layout benchmark (1d37e02)
+
+| Environment | Full layout median | Incremental layout median | Speedup |
+|---|---:|---:|---:|
+| macOS (project owner) | 62.786 ms | 0.855 ms | 73.42x |
+| Linux (GitHub Actions) | 74.660 ms | 0.295 ms | 253.04x |
+
+All five edits reused 239 of 240 blocks and 43 completed pages, with identical
+drawing commands. These timings measure a tail edit in an already-running layout
+session, not cold compilation, full PDF export, or watch polling/debounce latency.
+[Linux benchmark](https://github.com/fnx-software/sifr/actions/runs/48122447494).
+
+The checked-in quickstart example now contains its data and theme dependencies.
+Cross-reference and page-number syntax remains on the roadmap.

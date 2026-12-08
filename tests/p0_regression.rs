@@ -266,3 +266,46 @@ fn opt_in_timings_report_startup_and_compile_stages() {
         assert!(stages[1].contains(key), "missing {key}: {}", stages[1]);
     }
 }
+
+#[test]
+fn checked_in_quickstart_compiles_in_all_supported_formats() {
+    let fixture = Fixture::new();
+    let source_text = include_str!("../example/book.sifr");
+    let theme_text = include_str!("../example/theme.toml");
+    let data_text = include_str!("../example/monsters.toml");
+    let readme = include_str!("../README.md");
+    assert!(!source_text.contains(r"\ref{"));
+    // Keep the three actual quickstart files synchronized with the README.
+    for contents in [source_text, theme_text, data_text] {
+        assert!(readme.contains(contents.trim()), "quickstart drift");
+    }
+    fixture.write("theme.toml", theme_text);
+    fixture.write("monsters.toml", data_text);
+    let source = fixture.write("book.sifr", source_text);
+    let doc = load_document(&source, &PluginRegistry::new()).unwrap();
+    assert!(doc.blocks.iter().any(|block| matches!(block,
+        Block::StatBlock { id } if id == "red_dragon")));
+    assert_eq!(doc.watched_files.len(), 3);
+    for (format, magic) in [
+        ("pdf", &b"%PDF-"[..]),
+        ("html", &b"<!DOCTYPE html>"[..]),
+        ("epub", &b"PK"[..]),
+        ("png", &b"\x89PNG\r\n\x1a\n"[..]),
+    ] {
+        let target = fixture.0.join(format!("quickstart.{format}"));
+        let result = compile(&source, format, &target);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        let actual = if format == "png" && !target.exists() {
+            fixture.0.join("quickstart_p1.png")
+        } else {
+            target
+        };
+        let bytes = fs::read(actual).unwrap();
+        assert!(bytes.starts_with(magic), "invalid {format} file");
+        if format == "html" {
+            let html = String::from_utf8(bytes).unwrap();
+            assert!(html.contains("التنين الأحمر البالغ"));
+            assert!(!html.contains(r"\ref{"));
+        }
+    }
+}
