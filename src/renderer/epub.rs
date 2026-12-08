@@ -16,7 +16,7 @@ impl EpubRenderer {
 
 fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     validate_semantic_blocks(&doc.blocks, false)?;
-    let rtl
+    let rtl = doc_is_rtl(doc);
     let lang = if rtl { "ar" } else { "en" };
     let dir = if rtl { "rtl" } else { "ltr" };
     
