@@ -38,3 +38,6 @@ RC follow-up: neutral text such as note numbers inherits the document's directio
 
 
 Release archive packaging uses `scripts/release-files.txt` as an explicit source manifest; update it when adding distributable examples or docs. Generated output files are excluded. ZIP and tar/gzip metadata, paths, file order and permissions are normalized. Identical inputs using the same packaging runtime produce identical archives. This is not a claim of reproducible Rust binaries across machines or compression implementations. The archive and checksum are staged before replacement; the pair is not a filesystem-wide transaction.
+
+
+PDF search/copy follow-up: embedded simple ASCII words within RTL lines are serialized in logical order at their original shaped positions. The independent Poppler raw-text smoke checks this regression; this does not solve general Arabic cluster mappings, all Unicode scripts, or tagged PDF reading order. Representative raster/text parity is still required.

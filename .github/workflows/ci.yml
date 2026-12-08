@@ -16,6 +16,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install test fonts
         run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-core
+      - name: Release packaging regression
+        run: python3 -m unittest discover -s scripts -p test_package_release.py
       - name: Check
         run: cargo check --locked --all-targets
       - name: Tests

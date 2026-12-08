@@ -250,3 +250,5 @@ See docs/release.md for explicit stable release gates. No stable version/tag has
 - [~] RC RTL correction: neutral paragraphs inherit document direction; chart bars follow label direction; regression across paged/HTML/EPUB/DOCX (CI pending).
 
 - [~] Reproducible release archives for identical inputs, excluding generated example artifacts; stdlib ZIP/tar regression pending.
+
+- [~] PDF mixed-direction text extraction: conservative restoration of embedded simple LTR word order, independent Poppler raw-text smoke (CI pending). General cluster mapping remains a separate gate.

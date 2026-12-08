@@ -16,3 +16,5 @@ This candidate retains the existing declarative syntax. It is not a promise of c
 - RC follow-up: direction inheritance for neutral text and consistent chart bar/label direction across paged and semantic exports.
 
 - Normalize release archive metadata and use an explicit distributable source manifest; add deterministic ZIP/tar regression tests.
+
+- Preserve logical order of simple ASCII words embedded in RTL PDF text while retaining shaped positions; add independent raw-text regression.

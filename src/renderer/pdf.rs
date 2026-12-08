@@ -60,6 +60,38 @@ fn simple_cluster(glyph: &PositionedGlyph, text: &str) -> bool {
         })
 }
 
+// Cosmic Text may enumerate an embedded Latin word from its right edge
+// in an RTL line. Preserve absolute positions but serialize the word in
+// logical LTR order so PDF readers can copy/search it as a word.
+// Only reverse simple, contiguous ASCII alphanumeric clusters with
+// identical paint/font/baseline; never reorder Arabic, marks or ligatures.
+fn restore_ltr_word_order(glyphs: &mut [PositionedGlyph], text: &str) {
+    let is_word = |glyph: &PositionedGlyph| {
+        simple_cluster(glyph, text)
+            && text.as_bytes()[glyph.start].is_ascii_alphanumeric()
+    };
+    let mut start = 0;
+    while start < glyphs.len() {
+        let mut end = start + 1;
+        if is_word(&glyphs[start]) {
+            while end < glyphs.len() {
+                let prev = &glyphs[end - 1];
+                let next = &glyphs[end];
+                if !is_word(next) || prev.start != next.end || next.x >= prev.x
+                    || prev.font_id != next.font_id || prev.font_size != next.font_size
+                    || prev.color != next.color || prev.y != next.y {
+                    break;
+                }
+                end += 1;
+            }
+        }
+        if end - start > 1 {
+            glyphs[start..end].reverse();
+        }
+        start = end;
+    }
+}
+
 fn batch_end(glyphs: &[PositionedGlyph], text: &str, start: usize) -> usize {
     let mut end = start + 1;
     if !simple_cluster(&glyphs[start], text) {
@@ -279,7 +311,7 @@ pub(crate) fn render_document(
                 }
                 DrawCmd::RichLine { spans, x_start, x_end, y, font_size, line_height, color, rtl } => {
                     prepare_line(&mut buf, font_system, spans, *font_size, *line_height, font_family, *rtl);
-                    let (line_text_owned, positioned): (String, Vec<PositionedGlyph>) = {
+                    let (line_text_owned, mut positioned): (String, Vec<PositionedGlyph>) = {
                         let mut b = buf.borrow_with(font_system);
                         let mut out = Vec::new();
                         let mut run_str = String::new();
@@ -306,6 +338,7 @@ pub(crate) fn render_document(
                         }
                         (run_str, out)
                     };
+                    restore_ltr_word_order(&mut positioned, &line_text_owned);
                     surface.set_fill(Some(Fill {
                         paint: rgb::Color::new(color[0], color[1], color[2]).into(),
                         opacity: NormalizedF32::ONE,
@@ -431,6 +464,23 @@ mod tests {
         assert_eq!(batch_end(&glyphs, mixed, 3), 5);
         assert_eq!(batch_end(&[glyph(0, 2, 0.0), glyph(2, 3, 5.0)], "fix", 0), 1);
         assert_eq!(batch_end(&[glyph(1, 2, 0.0), glyph(0, 1, 5.0)], "ab", 0), 1);
+    }
+
+    #[test]
+    fn embedded_latin_word_is_serialized_logically_at_original_positions() {
+        let text = "عWordب";
+        let mut glyphs = [
+            glyph(0, 2, 35.0),
+            glyph(5, 6, 30.0),
+            glyph(4, 5, 25.0),
+            glyph(3, 4, 20.0),
+            glyph(2, 3, 15.0),
+            glyph(6, 8, 10.0),
+        ];
+        restore_ltr_word_order(&mut glyphs, text);
+        assert_eq!(glyphs.iter().map(|g| g.start).collect::<Vec<_>>(), vec![0, 2, 3, 4, 5, 6]);
+        assert_eq!(glyphs.iter().map(|g| g.x).collect::<Vec<_>>(), vec![35.0, 15.0, 20.0, 25.0, 30.0, 10.0]);
+        assert_eq!(batch_end(&glyphs, text, 1), 5);
     }
 
     #[test]

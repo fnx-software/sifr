@@ -38,6 +38,8 @@ jobs:
           target/release/sifr compile example/print-marks.sifr -f pdf
           target/release/sifr compile example/publication.sifr -f epub
           target/release/sifr compile example/markdown.sifr -f epub
+      - name: Verify mixed-direction PDF text extraction
+        run: python3 scripts/verify_pdf_text.py target/release/sifr
       - name: Verify real PDF page boxes and embedded fonts
         run: |
           python3 scripts/preflight_pdf.py example/publication.pdf --trim-width 432 --trim-height 648 --bleed 9
