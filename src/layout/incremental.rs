@@ -222,6 +222,47 @@ mod tests {
     }
 
     #[test]
+    fn numbered_pages_stay_correct_after_incremental_edits() {
+        let mut fonts = FontSystem::new();
+        let mut cache = LayoutCache::default();
+        let mut doc = document(vec![
+            paragraph("First page"),
+            Block::PageBreak,
+            paragraph("Second page"),
+            Block::PageBreak,
+            paragraph("Third page"),
+        ]);
+        doc.theme.page_numbers = true;
+        doc.theme.page_number_start = 7;
+        assert_parity(&mut cache, &doc, &mut fonts);
+        doc.blocks[4] = paragraph("Updated third page");
+        let stats = assert_parity(&mut cache, &doc, &mut fonts);
+        assert_eq!(stats.reused_blocks, 4);
+        assert_eq!(stats.reused_pages, 2);
+        doc.blocks.insert(4, paragraph("Inserted page"));
+        doc.blocks.insert(5, Block::PageBreak);
+        assert_parity(&mut cache, &doc, &mut fonts);
+
+        let (pages, _) = cache.update(&doc, &mut fonts).unwrap();
+        assert_eq!(pages.len(), 4);
+        for (index, page) in pages.iter().enumerate() {
+            let footer: Vec<_> = page.iter().filter_map(|cmd| {
+                match cmd {
+                    DrawCmd::RichLine { spans, y, .. } if *y > doc.theme.page_dimensions().1 - doc.theme.margin => Some(spans),
+                    _ => None,
+                }
+            }).collect();
+            assert_eq!(footer.len(), 1, "exactly one page footer");
+            assert_eq!(footer[0][0].text, (7 + index).to_string());
+        }
+
+        doc.theme.page_number_start = 21;
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
+        doc.theme.page_numbers = false;
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
+    }
+
+    #[test]
     #[ignore = "informational release benchmark; run explicitly"]
     fn benchmark_tail_edit() {
         use std::time::Instant;

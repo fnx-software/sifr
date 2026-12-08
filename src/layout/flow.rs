@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use cosmic_text::FontSystem;
 use crate::parser::{detect_rtl, Block, LoadedDoc, Monster, RichSpan};
-use crate::theme::Theme;
+use crate::theme::{PageNumberAlign, Theme};
 use super::{CircleObstacle, DrawCmd};
 use super::line_break::{fit_prefix, INITIAL_HINT};
 use super::text::{spans_to_tokens, tokens_to_line_spans, RichToken, WidthMeasurer};
@@ -59,8 +59,32 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         self.height - self.theme.margin
     }
 
-    fn next_page(&mut self) {
+    // Finalize exactly once per page. Checkpoints are taken before finalization,
+    // so restoring a partial page never restores its footer a second time.
+    fn finish_page(&mut self) {
+        if self.theme.page_numbers {
+            const SIZE: f32 = 10.0;
+            const HEIGHT: f32 = 14.0;
+            let number = u64::from(self.theme.page_number_start) + self.pages.len() as u64;
+            let spans = vec![RichSpan::plain(number.to_string())];
+            let width = self.measure.measure(self.fonts, &spans, SIZE, HEIGHT, false);
+            let x = match self.theme.page_number_align {
+                PageNumberAlign::Left => self.theme.margin,
+                PageNumberAlign::Center => (self.width - width) / 2.0,
+                PageNumberAlign::Right => self.width - self.theme.margin - width,
+            };
+            self.commands.push(DrawCmd::RichLine {
+                spans, x_start: x, x_end: x + width,
+                y: self.height - (self.theme.margin + HEIGHT) / 2.0,
+                font_size: SIZE, line_height: HEIGHT,
+                color: self.theme.text_color, rtl: false,
+            });
+        }
         self.pages.push(std::mem::take(&mut self.commands));
+    }
+
+    fn next_page(&mut self) {
+        self.finish_page();
         self.y = self.theme.margin;
         self.obstacles.clear();
         self.background();
@@ -288,7 +312,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     }
 
     pub(super) fn finish(mut self) -> Vec<Vec<DrawCmd>> {
-        self.pages.push(self.commands);
+        self.finish_page();
         self.pages
     }
 }

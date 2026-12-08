@@ -85,7 +85,7 @@
 
 ### References
 - [ ] Table of Contents (TOC) تلقائي
-- [ ] Page numbers
+- [x] Basic automatic PDF/PNG page numbering (CI verification pending)
 - [ ] Cross-references
 - [ ] Footnotes
 - [ ] Index
@@ -156,3 +156,11 @@
 - [ ] Incremental parsing, suffix convergence, and incremental rendering.
 - [ ] Live preview interface and full visual/print conformance.
 - [x] Correct quickstart/example to avoid unimplemented cross-reference syntax, include sample data, and add all-format example regression test (verification pending).
+
+## Page numbering
+
+- [x] Opt-in numbered footers, configurable start and physical alignment.
+- [x] Theme and @page overrides; minimum margin validation.
+- [x] Full/incremental layout parity tests and multi-page geometry tests.
+- [ ] Verify CI and real rendered output on macOS.
+- [ ] Named anchors, cross-references, TOC, custom header/footer templates and numbering styles.

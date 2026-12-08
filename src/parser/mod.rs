@@ -170,6 +170,9 @@ fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) -> Result<(), St
             "margin" => { theme.margin = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
             "font_size" | "text_size" => { theme.font_size = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
             "line_height" => { theme.line_height = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            "page_numbers" => { theme.page_numbers = v.parse::<bool>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            "page_number_start" => { theme.page_number_start = v.parse::<u32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            "page_number_align" => { theme.page_number_align = v.parse()?; }
             _ => return Err(format!("Unknown page setting: {k}")),
         }
     }
