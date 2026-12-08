@@ -81,6 +81,22 @@ pub fn parse_sifr_recursive(
             i += 1;
             continue;
         }
+        if line.starts_with("@accordion[") || line.starts_with("@chart[") {
+            flush_para(&mut para_buf, blocks);
+            let (name, raw) = line.split_once('[').ok_or("Invalid interactive directive")?;
+            let raw = raw.strip_suffix(']').ok_or("Interactive settings must be on one line")?;
+            let block = if name == "@accordion" {
+                super::interactive::parse_accordion(raw)?
+            } else {
+                super::interactive::parse_chart(raw, &lines, &mut i)?
+            };
+            blocks.push(block);
+            i += 1;
+            continue;
+        }
+        if line.starts_with("@bar[") || line == "@endchart" {
+            return Err("Chart row/end outside @chart".into());
+        }
         if line.starts_with("@float[") || line.starts_with("@grid[") || line.starts_with("@place[") || line.starts_with("@sidenote[") || line.starts_with("@fullbleed[") {
             flush_para(&mut para_buf, blocks);
             let (name, raw) = line.split_once('[').ok_or("Invalid layout directive")?;

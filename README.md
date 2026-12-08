@@ -504,3 +504,17 @@ PDF headings now produce hierarchical bookmarks based on actual layout positions
 
 
 `@fullbleed[image=cover.png,alt=Cover artwork]` places a local PNG/JPEG artwork at the start of an empty physical page. The PDF image uses cover-fit cropping and clips at the bleed box (never under the crop marks). PNG uses the corresponding trim crop. HTML/EPUB preserve the artwork as an embedded figure. Subsequent text deliberately overlays the artwork; add `@pagebreak` to start ordinary body pages. Headers/footers remain enabled if configured. Restarting a watch is not needed for tracked artwork edits; image-bearing documents use full reflow.
+
+
+### Interactive documents (v0.7 development)
+
+`@accordion[title=Details,text=**Rich text**,open=true]` produces a keyboard-accessible native HTML details/summary element. PDF/PNG and EPUB include expanded content, regardless of `open`. `@chart[title=Attributes,unit=points]` followed by `@bar[label=Strength,value=27]` rows and `@endchart` creates a nonnegative integer bar chart. HTML displays bars plus a readable table, PDF/PNG draw paged bars, and EPUB preserves data as a table. No executable author code, external runtime or network resources are required. See `example/interactive.sifr`.
+
+
+### Local live preview
+
+```bash
+sifr preview example/interactive.sifr --port 8787
+```
+
+Open the announced `http://127.0.0.1:8787/` address. It polls dependencies, replaces the HTML preview only after successful changes, and shows errors while keeping the last good document. This is a local development server: loopback binding, strict Host checking, fixed routes, iframe sandbox and content security policy. It does not expose source files, upload endpoints or arbitrary scripting. Stop it with Ctrl+C. It previews reflowable HTML, not the paged PDF/PNG geometry; use `watch -f pdf` for print output.

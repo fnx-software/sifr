@@ -100,6 +100,13 @@ pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
 .book-page {{ max-width: 740px; margin: 0 auto; }}
 .sifr-float-shape {{ background: {shape}; }}
 .sifr-grid {{ clear: both; margin-block: 1em; }}
+.sifr-accordion {{ clear: both; background: {card}; padding: 0.8em 1em; margin-block: 1em; }}
+.sifr-accordion summary {{ cursor: pointer; font-weight: bold; }}
+.sifr-accordion summary:focus-visible {{ outline: 2px solid {acc}; outline-offset: 4px; }}
+.sifr-chart {{ clear: both; text-align: start; }}
+.sifr-chart figcaption {{ color: {fg}; font-weight: bold; font-size: 1.05em; }}
+.sifr-bar-track {{ background: {card}; height: 0.7em; margin-block-start: 0.3em; }}
+.sifr-bar-value {{ background: {acc}; height: 100%; }}
 .sifr-positioned, .sifr-sidenote {{ background: {card}; padding: 0.6em; margin-block: 0.75em; }}
 .sifr-grid-cell {{ min-width: 0; overflow-wrap: anywhere; padding: 10pt; background: {card}; border-block-start: 1.5pt solid {acc}; }}
 h1 {{ color: {acc}; border-bottom: 2px solid {acc}; padding-bottom: 0.35rem; }}
@@ -185,7 +192,7 @@ del {{
     )
 }
 
-pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>, anchor_paths: Option<&HashMap<String, String>>) -> String {
+pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>, anchor_paths: Option<&HashMap<String, String>>, interactive: bool) -> String {
     let mut body = String::new();
     let mut active_list: Option<bool> = None;
     
@@ -252,6 +259,32 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                     }
                     Block::SideNote(spec) => {
                         body.push_str(&format!("<aside class=\"sifr-sidenote\">{}</aside>\n", spans_to_html(&spec.spans)));
+                    }
+                    Block::Accordion(spec) => {
+                        let title = esc_xml(&spec.title);
+                        let body_text = spans_to_html(&spec.spans);
+                        let title_dir = if crate::parser::detect_rtl(&[RichSpan::plain(&spec.title)], forced_dir) { "rtl" } else { "ltr" };
+                        let text_dir = if crate::parser::detect_rtl(&spec.spans, forced_dir) { "rtl" } else { "ltr" };
+                        if interactive {
+                            let open = if spec.open { " open" } else { "" };
+                            body.push_str(&format!("<details class=\"sifr-accordion\"{open}><summary dir=\"{title_dir}\">{title}</summary><p dir=\"{text_dir}\">{body_text}</p></details>\n"));
+                        } else {
+                            body.push_str(&format!("<section class=\"sifr-accordion\"><h3 dir=\"{title_dir}\">{title}</h3><p dir=\"{text_dir}\">{body_text}</p></section>\n"));
+                        }
+                    }
+                    Block::BarChart(chart) => {
+                        body.push_str(&format!("<figure class=\"sifr-chart\"><figcaption>{}</figcaption><table><tbody>\n", esc_xml(&chart.title)));
+                        for row in &chart.rows {
+                            let fraction = 100.0 * f64::from(row.value) / f64::from(chart.maximum());
+                            let value = esc_xml(&chart.displayed_value(row.value));
+                            let label = esc_xml(&row.label);
+                            body.push_str(&format!("<tr><th scope=\"row\">{label}</th><td>{value}"));
+                            if interactive {
+                                body.push_str(&format!("<div class=\"sifr-bar-track\" aria-hidden=\"true\"><div class=\"sifr-bar-value\" style=\"width:{fraction:.4}%\"></div></div>"));
+                            }
+                            body.push_str("</td></tr>\n");
+                        }
+                        body.push_str("</tbody></table></figure>\n");
                     }
                     Block::Grid(grid) => {
                         body.push_str(&format!("<div class=\"sifr-grid\" style=\"display:grid;grid-template-columns:repeat({},minmax(0,1fr));gap:{}pt;\">\n",
@@ -348,6 +381,11 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
 }
 
 fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
+    let html = render_document(doc)?;
+    fs::write(out_path, html).map_err(|e| format!("Failed to write HTML: {e}"))
+}
+
+pub(crate) fn render_document(doc: &LoadedDoc) -> Result<String, String> {
     validate_semantic_blocks(&doc.blocks, true)?;
     let rtl = doc_is_rtl(doc);
     let css = build_theme_css(&doc.theme, rtl);
@@ -360,7 +398,7 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
                 base64::engine::general_purpose::STANDARD.encode(&asset.bytes));
         }
     }
-    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.text_direction(), None);
+    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.text_direction(), None, true);
     doc.publication.validate()?;
     let lang = doc.publication.language(rtl);
     let mut metadata = String::new();
@@ -377,7 +415,7 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         "<!DOCTYPE html>\n<html lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\" />\n<title>{}</title>\n{metadata}<style>\n{css}</style>\n</head>\n<body>\n<main class=\"book-page\">\n{body}</main>\n</body>\n</html>\n",
         esc_xml(&doc.title)
     );
-    fs::write(out_path, html).map_err(|e| format!("Failed to write HTML: {e}"))
+    Ok(html)
 }
 
 pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> Result<(), String> {
@@ -391,6 +429,8 @@ pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> 
             Block::Grid(spec) => spec.validate()?,
             Block::Place(spec) => spec.validate()?,
             Block::SideNote(spec) => spec.validate()?,
+            Block::Accordion(spec) => spec.validate()?,
+            Block::BarChart(chart) => chart.validate()?,
             Block::Image { .. } if !allow_images =>
                 return Err("EPUB image packaging is not supported yet".to_string()),
             Block::PluginBlock { .. } =>

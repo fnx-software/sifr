@@ -1,3 +1,5 @@
+mod preview;
+
 use clap::{Parser, Subcommand, ValueEnum};
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -14,6 +16,12 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
+    /// Serve a live, local-only HTML preview; the source files are never served.
+    Preview {
+        input: PathBuf,
+        #[arg(long, default_value_t = 8787)]
+        port: u16,
+    },
     /// Compile a .sifr file to PDF, HTML, EPUB, or PNG
     Compile {
         input: PathBuf,
@@ -153,6 +161,7 @@ pub fn run() {
     let cli = Cli::parse();
     let format = match &cli.command {
         Commands::Compile { format, .. } | Commands::Watch { format, .. } => *format,
+        Commands::Preview { .. } => OutputFormat::Html,
     };
     let mut font_system = matches!(format, OutputFormat::Pdf | OutputFormat::Png).then(|| {
         let mut fonts = FontSystem::new();
@@ -167,6 +176,12 @@ pub fn run() {
     }
     
     match cli.command {
+        Commands::Preview { input, port } => {
+            if let Err(error) = preview::serve(&input, port) {
+                eprintln!("Preview: {error}");
+                std::process::exit(1);
+            }
+        }
         Commands::Compile { input, format, output } => {
             match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), None, cli.timings) {
                 Ok((_, out, ms)) => println!("✅ تم البناء خلال {ms}ms -> {}", out.display()),

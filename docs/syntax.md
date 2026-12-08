@@ -42,3 +42,9 @@ The supported language is a Markdown subset, not a CommonMark implementation. In
 ## Positioned text and side notes
 
 `@place[x=160,y=280,width=280,height=140,text=Caption]`: absolute text box, top-left origin in points; does not reserve flow space. `@sidenote[side=start,text=Note]`: margin note with automatic stacking and bounded geometry. Both accept inline Markdown; page references inside them are rejected. Semantic outputs render in-flow asides. Use single-line key/value settings without embedded commas.
+
+
+## Interactive blocks (v0.7 development)
+
+- `@accordion[title=Details,text=**Content**,open=true]`: native disclosure in HTML; expanded in all other formats. `open` defaults to false.
+- `@chart[title=Attributes,unit=points]`: start a chart; append 1–64 `@bar[label=Strength,value=27]` lines and `@endchart`. Values are integers 0–1,000,000,000. Bars scale relative to the largest value and start at zero; EPUB receives the table of values. Settings are single-line comma-separated pairs. Title and bar labels are literal text, accordion content accepts inline Markdown. No arbitrary scripts, nesting, negative values or other chart types yet.

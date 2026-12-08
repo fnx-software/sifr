@@ -466,6 +466,8 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             }
             Block::Float(spec) => self.place_float(spec)?,
             Block::Grid(spec) => self.grid(spec)?,
+            Block::Accordion(spec) => self.accordion(spec)?,
+            Block::BarChart(chart) => self.bar_chart(chart)?,
             Block::Place(spec) => self.place_text(spec)?,
             Block::SideNote(spec) => self.side_note(spec)?,
             Block::Toc { .. } => return Err("TOC requires pagination resolution".into()),

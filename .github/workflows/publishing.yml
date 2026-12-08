@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/v0.6-publishing-engine
+      - feat/v0.7-interactive-engine
   pull_request:
     paths:
       - '.github/workflows/publishing.yml'
@@ -46,3 +47,5 @@ jobs:
           epubcheck example/toc.epub
           target/release/sifr compile example/components.sifr -f epub
           epubcheck example/components.epub
+          target/release/sifr compile example/interactive.sifr -f epub
+          epubcheck example/interactive.epub

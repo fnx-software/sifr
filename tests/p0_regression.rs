@@ -1122,3 +1122,64 @@ fn full_bleed_artwork_is_cropped_and_preserves_all_exports() {
     let bad = load_document(&bad, &PluginRegistry::new()).unwrap();
     assert!(layout_pages(&bad, &mut FontSystem::new()).is_err());
 }
+
+
+#[test]
+fn interactive_blocks_have_native_html_and_complete_static_fallbacks() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    use std::io::Read;
+    let f = Fixture::new();
+    let p = f.write("interactive.sifr", include_str!("../example/interactive.sifr"));
+    let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let chart = doc.blocks.iter().find_map(|b| match b { Block::BarChart(c) => Some(c), _ => None }).unwrap();
+    assert_eq!(chart.maximum(), 27);
+    let bars: Vec<_> = pages.iter().flatten().filter_map(|cmd| match cmd {
+        DrawCmd::Rect { w, h, color, .. } if *h == 8.0 && *color == doc.theme.accent_color => Some(*w),
+        _ => None,
+    }).collect();
+    assert_eq!(bars.len(), 4);
+    assert!((bars[1] / bars[0] - 10.0/27.0).abs() < 0.001);
+    let text = pages.iter().flatten().filter_map(|cmd| match cmd {
+        DrawCmd::RichLine { spans, .. } => Some(plain_text(spans)), _ => None,
+    }).collect::<Vec<_>>().join(" ");
+    assert!(text.contains("هذه المعلومات"));
+    assert!(text.contains("Constitution — 25 points"));
+    for format in ["pdf","png","html","epub"] {
+        let out = f.0.join(format!("interactive.{format}"));
+        let result = compile(&p, format, &out);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            let html = fs::read_to_string(out).unwrap();
+            assert!(html.contains("<details class=\"sifr-accordion\" open>"));
+            assert!(html.contains("width:100.0000%"));
+            assert!(html.contains("width:37.0370%"));
+            assert!(!html.contains("<script"));
+        } else if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(out).unwrap()).unwrap();
+            let mut content = String::new();
+            zip.by_name("OEBPS/chapter_1.xhtml").unwrap().read_to_string(&mut content).unwrap();
+            assert!(!content.contains("<details"));
+            assert!(content.contains("هذه المعلومات"));
+            assert!(content.contains("25 points"));
+        }
+    }
+}
+
+#[test]
+fn malformed_interactive_directives_are_rejected() {
+    let f = Fixture::new();
+    for source in [
+        "@accordion[title=Missing text]\n",
+        "@accordion[title=Title,text=Text,open=yes]\n",
+        "@chart[title=Empty]\n@endchart\n",
+        "@chart[title=Negative]\n@bar[label=A,value=-1]\n@endchart\n",
+        "@chart[title=Too large]\n@bar[label=A,value=1000000001]\n@endchart\n",
+        "@chart[title=Unclosed]\n@bar[label=A,value=2]\n",
+        "@bar[label=Outside,value=1]\n"
+    ] {
+        let p = f.write("invalid.sifr", source);
+        assert!(load_document(&p, &PluginRegistry::new()).is_err(), "{source}");
+    }
+}
