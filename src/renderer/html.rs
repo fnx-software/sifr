@@ -87,10 +87,9 @@ pub(crate) fn doc_is_rtl(doc: &LoadedDoc) -> bool {
 
 pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
     let font = css_string(theme.font_family.as_deref().unwrap_or("sans-serif"));
-    let dir = if rtl { "rtl" } else { "ltr" };
+    let _ = rtl; // Direction is declared on the XHTML/HTML elements.
     format!(
         r#"body {{
-    direction: {dir};
     font-family: "{font}", "Amiri", "Noto Naskh Arabic", sans-serif;
     background: {bg};
     color: {fg};
@@ -107,7 +106,7 @@ h1 {{ color: {acc}; border-bottom: 2px solid {acc}; padding-bottom: 0.35rem; }}
 h2, h5 {{ color: {acc}; }}
 .stat-block {{ background: {card}; border-block: 3.5px solid {acc}; padding: 1rem; margin: 1.5rem 0; clear: both; }}
 .stat-block h3, .stat-meta {{ color: {acc}; }}
-.stat-nums {{ direction: ltr; text-align: left; }}
+.stat-nums {{ text-align: left; }}
 .shape-circle {{ float: inline-start; border-radius: 50%; background: {shape}; shape-outside: circle(50%); margin-inline-end: 1rem; }}
 .page-break {{ break-before: page; }}
 code {{
@@ -123,7 +122,6 @@ pre {{
     padding: 1rem;
     border-radius: 6px;
     overflow-x: auto;
-    direction: ltr;
     text-align: left;
 }}
 pre code {{
@@ -273,12 +271,16 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                     Block::StatBlock { id } => {
                         if let Some(m) = monsters.get(id) {
                             body.push_str(&format!(
-                                "<section class=\"stat-block\">\n<h3>{}</h3>\n<p><em>{}</em></p>\n<p class=\"stat-meta\">AC: {} | HP: {}</p>\n<p class=\"stat-nums\">{}</p>\n<p>{}</p>\n</section>\n",
+                                "<section class=\"stat-block\">\n<h3>{}</h3>\n<p><em>{}</em></p>\n<p class=\"stat-meta\" dir=\"ltr\">AC: {} | HP: {}</p>\n<p class=\"stat-nums\" dir=\"ltr\">{}</p>\n<p>{}</p>\n</section>\n",
                                 esc_xml(&m.name), esc_xml(&m.kind), m.ac, m.hp, esc_xml(&m.stats), esc_xml(&m.action)
                             ));
                         }
                     }
                     Block::PageBreak => body.push_str("<hr class=\"page-break\" />\n"),
+                    Block::FullBleed { path, alt } => {
+                        body.push_str(&format!("<figure class=\"sifr-fullbleed\"><img src=\"{}\" alt=\"{}\" /></figure>\n",
+                            esc_xml(path), esc_xml(alt)));
+                    }
                     Block::Image { path, alt, width, caption } => {
                         let size = width.filter(|v| v.is_finite() && *v > 0.0)
                             .map(|v| format!(" style=\"width:{v}pt\"")).unwrap_or_default();
@@ -299,20 +301,22 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                             }).collect::<Vec<_>>().join("")
                         }).collect::<Vec<_>>().join("\n");
                         body.push_str(&format!(
-                            "<pre><code class=\"language-{}\">{}</code></pre>\n",
+                            "<pre dir=\"ltr\"><code class=\"language-{}\">{}</code></pre>\n",
                             esc_xml(lang), highlighted
                         ));
                     }
                     Block::Table { headers, rows } => {
                         body.push_str("<table>\n<thead><tr>\n");
                         for h in headers {
-                            body.push_str(&format!("  <th>{}</th>\n", spans_to_html(h)));
+                            let dir = if crate::parser::detect_rtl(h, forced_dir) { "rtl" } else { "ltr" };
+                            body.push_str(&format!("  <th dir=\"{dir}\">{}</th>\n", spans_to_html(h)));
                         }
                         body.push_str("</tr></thead>\n<tbody>\n");
                         for row in rows {
                             body.push_str("<tr>\n");
                             for cell in row {
-                                body.push_str(&format!("  <td>{}</td>\n", spans_to_html(cell)));
+                                let dir = if crate::parser::detect_rtl(cell, forced_dir) { "rtl" } else { "ltr" };
+                                body.push_str(&format!("  <td dir=\"{dir}\">{}</td>\n", spans_to_html(cell)));
                             }
                             body.push_str("</tr>\n");
                         }
@@ -322,7 +326,8 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         body.push_str("<blockquote>\n");
                         for b in inner {
                             if let Block::Paragraph(spans) = b {
-                                body.push_str(&format!("  <p>{}</p>\n", spans_to_html(spans)));
+                                let dir = if crate::parser::detect_rtl(spans, forced_dir) { "rtl" } else { "ltr" };
+                                body.push_str(&format!("  <p dir=\"{dir}\">{}</p>\n", spans_to_html(spans)));
                             }
                         }
                         body.push_str("</blockquote>\n");
@@ -356,10 +361,20 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         }
     }
     let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.text_direction(), None);
-    let lang = if rtl { "ar" } else { "en" };
+    doc.publication.validate()?;
+    let lang = doc.publication.language(rtl);
+    let mut metadata = String::new();
+    for (name, value) in doc.publication.authors.iter().map(|v| ("author", v.as_str()))
+        .chain([("description", doc.publication.description.as_deref()),
+            ("publisher", doc.publication.publisher.as_deref()),
+            ("identifier", doc.publication.identifier.as_deref())].into_iter()
+            .filter_map(|(name, value)| value.map(|v| (name, v))))
+    {
+        metadata.push_str(&format!("<meta name=\"{name}\" content=\"{}\" />\n", esc_xml(value)));
+    }
     let dir = if rtl { "rtl" } else { "ltr" };
     let html = format!(
-        "<!DOCTYPE html>\n<html lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\" />\n<title>{}</title>\n<style>\n{css}</style>\n</head>\n<body>\n<main class=\"book-page\">\n{body}</main>\n</body>\n</html>\n",
+        "<!DOCTYPE html>\n<html lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\" />\n<title>{}</title>\n{metadata}<style>\n{css}</style>\n</head>\n<body>\n<main class=\"book-page\">\n{body}</main>\n</body>\n</html>\n",
         esc_xml(&doc.title)
     );
     fs::write(out_path, html).map_err(|e| format!("Failed to write HTML: {e}"))

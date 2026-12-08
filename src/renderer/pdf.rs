@@ -5,6 +5,8 @@ use std::path::Path;
 use cosmic_text::{fontdb, Buffer, FontSystem, Metrics};
 use krilla::color::rgb;
 use krilla::action::LinkAction;
+use krilla::destination::XyzDestination;
+use krilla::outline::{Outline, OutlineNode};
 use krilla::annotation::{LinkAnnotation, Target};
 use krilla::geom::{PathBuilder as PdfPathBuilder, Point};
 use krilla::num::NormalizedF32;
@@ -89,6 +91,33 @@ fn positioned_advance(glyph: &PositionedGlyph, next: Option<&PositionedGlyph>) -
     next.map_or(glyph.w, |next| next.x - glyph.x) / glyph.font_size
 }
 
+fn draw_mark(surface: &mut krilla::surface::Surface<'_>, x: f32, y: f32, w: f32, h: f32) {
+    let mut path = PdfPathBuilder::new();
+    path.move_to(x, y);
+    path.line_to(x + w, y);
+    path.line_to(x + w, y + h);
+    path.line_to(x, y + h);
+    path.close();
+    if let Some(path) = path.finish() {
+        surface.set_fill(Some(Fill {
+            paint: rgb::Color::new(0, 0, 0).into(), opacity: NormalizedF32::ONE,
+            rule: Default::default(),
+        }));
+        surface.draw_path(&path);
+    }
+}
+
+fn outline_node(entries: &[(u8, String, XyzDestination)], index: &mut usize) -> OutlineNode {
+    let (level, title, destination) = &entries[*index];
+    let level = *level;
+    let mut node = OutlineNode::new(title.clone(), destination.clone());
+    *index += 1;
+    while *index < entries.len() && entries[*index].0 > level {
+        node.push_child(outline_node(entries, index));
+    }
+    node
+}
+
 fn export_pdf(
     doc: &LoadedDoc,
     pages: &[Vec<DrawCmd>],
@@ -100,23 +129,106 @@ fn export_pdf(
     let font_family = doc.theme.font_family.as_deref();
     let mut buf = Buffer::new(font_system, Metrics::new(12.0, 18.0));
     let mut document = Document::new();
+    doc.publication.validate()?;
+    let mut metadata = krilla::metadata::Metadata::new()
+        .title(doc.title.clone())
+        .language(doc.publication.language(crate::parser::document_is_rtl(doc)).to_owned())
+        .authors(doc.publication.authors.clone())
+        .creator("Sifr".to_owned());
+    if let Some(description) = &doc.publication.description { metadata = metadata.description(description.clone()); }
+    document.set_metadata(metadata);
+    let bleed = doc.theme.bleed;
+    let mark_space = doc.theme.mark_space();
+    let inset = bleed + mark_space;
+    let media_w = page_w + 2.0 * inset;
+    let media_h = page_h + 2.0 * inset;
     let mut glyph_batch = Vec::new();
+    let mut destinations = HashMap::new();
+    let mut outline_entries = Vec::new();
+    for (index, commands) in pages.iter().enumerate() {
+        for command in commands {
+            if let DrawCmd::Bookmark { anchor, title, level, x, y } = command {
+                let destination = XyzDestination::new(index, Point::from_xy(*x + inset, *y + inset));
+                if let Some(id) = anchor { destinations.insert(id.clone(), destination.clone()); }
+                outline_entries.push((*level, title.clone(), destination));
+            }
+        }
+    }
+    let mut outline = Outline::new();
+    let mut index = 0;
+    while index < outline_entries.len() {
+        outline.push_child(outline_node(&outline_entries, &mut index));
+    }
+    document.set_outline(outline);
     
     for page_cmds in pages {
-        let settings = PageSettings::from_wh(page_w, page_h).ok_or("Invalid page dimensions")?;
+        let mut settings = PageSettings::from_wh(media_w, media_h).ok_or("Invalid page dimensions")?;
+        if inset > 0.0 || doc.theme.page_size.eq_ignore_ascii_case("custom") {
+            let trim = krilla::geom::Rect::from_xywh(inset, inset, page_w, page_h).ok_or("Invalid trim box")?;
+            let outer = krilla::geom::Rect::from_xywh(mark_space, mark_space, page_w + 2.0 * bleed, page_h + 2.0 * bleed).ok_or("Invalid bleed box")?;
+            settings = settings.with_trim_box(Some(trim)).with_bleed_box(Some(outer));
+        }
         let mut pdf_page = document.start_page_with(settings);
         let mut annotations = Vec::new();
         let mut surface = pdf_page.surface();
+        if inset > 0.0 {
+            // Extend only the page background through bleed. Layout remains
+            // relative to the finished trim, not the enlarged media box.
+            surface.push_transform(&krilla::geom::Transform::from_translate(inset, inset));
+            let mut background = PdfPathBuilder::new();
+            background.move_to(-bleed, -bleed);
+            background.line_to(page_w + bleed, -bleed);
+            background.line_to(page_w + bleed, page_h + bleed);
+            background.line_to(-bleed, page_h + bleed);
+            background.close();
+            let color = doc.theme.page_bg;
+            if let Some(path) = background.finish() {
+                surface.set_fill(Some(Fill {
+                    paint: rgb::Color::new(color[0], color[1], color[2]).into(),
+                    opacity: NormalizedF32::ONE,
+                    rule: Default::default(),
+                }));
+                surface.draw_path(&path);
+            }
+        }
         
         for cmd in page_cmds {
             match cmd {
+                DrawCmd::Bookmark { .. } => {}
                 DrawCmd::Link { x, y, w, h, url } => {
-                    if super::super::layout::safe_external_link(url) {
-                        if let Some(rect) = krilla::geom::Rect::from_xywh(*x, *y, *w, *h) {
-                            annotations.push(LinkAnnotation::new(rect,
-                                Target::Action(LinkAction::new(url.clone()).into())));
-                        }
+                    let target = if let Some(id) = url.strip_prefix('#') {
+                        destinations.get(id).map(|dest| Target::Destination(dest.clone().into()))
+                    } else if super::super::layout::safe_external_link(url) {
+                        Some(Target::Action(LinkAction::new(url.clone()).into()))
+                    } else { None };
+                    if let (Some(target), Some(rect)) = (target, krilla::geom::Rect::from_xywh(*x + inset, *y + inset, *w, *h)) {
+                        annotations.push(LinkAnnotation::new(rect, target));
                     }
+                }
+                DrawCmd::FullBleed { asset } => {
+                    use krilla::geom::{Size, Transform};
+                    use krilla::image::Image;
+                    let w = page_w + 2.0 * bleed;
+                    let h = page_h + 2.0 * bleed;
+                    let (x, y, image_w, image_h) = crate::assets::cover_geometry(asset, -bleed, -bleed, w, h);
+                    let mut clip = PdfPathBuilder::new();
+                    clip.move_to(-bleed, -bleed);
+                    clip.line_to(page_w + bleed, -bleed);
+                    clip.line_to(page_w + bleed, page_h + bleed);
+                    clip.line_to(-bleed, page_h + bleed);
+                    clip.close();
+                    let clip = clip.finish().ok_or("Invalid artwork clipping path")?;
+                    let data = asset.bytes.to_vec().into();
+                    let image = match asset.kind {
+                        crate::assets::ImageKind::Png => Image::from_png(data, true),
+                        crate::assets::ImageKind::Jpeg => Image::from_jpeg(data, true),
+                    }?;
+                    let size = Size::from_wh(image_w, image_h).ok_or("Invalid artwork size")?;
+                    surface.push_clip_path(&clip, &krilla::paint::FillRule::default());
+                    surface.push_transform(&Transform::from_translate(x, y));
+                    surface.draw_image(image, size);
+                    surface.pop();
+                    surface.pop();
                 }
                 DrawCmd::Image { asset, x, y, w, h } => {
                     use krilla::geom::{Size, Transform};
@@ -249,6 +361,24 @@ fn export_pdf(
                         }
                         index = end;
                     }
+                }
+            }
+        }
+        if inset > 0.0 { surface.pop(); }
+        if doc.theme.crop_marks {
+            // Draw eight thin rectangles entirely outside the bleed area.
+            // Marks use the existing RGB paint engine, not registration/CMYK ink.
+            let length = 12.0;
+            let thickness = 0.35;
+            let outer_start = mark_space - 3.0 - length;
+            for x in [inset, inset + page_w] {
+                for y in [outer_start, media_h - mark_space + 3.0] {
+                    draw_mark(&mut surface, x - thickness / 2.0, y, thickness, length);
+                }
+            }
+            for y in [inset, inset + page_h] {
+                for x in [outer_start, media_w - mark_space + 3.0] {
+                    draw_mark(&mut surface, x, y - thickness / 2.0, length, thickness);
                 }
             }
         }

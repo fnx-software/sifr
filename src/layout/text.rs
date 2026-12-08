@@ -222,7 +222,7 @@ impl<'a> WidthMeasurer<'a> {
                         x: a, y: (baseline - size * 0.3).max(y), w: b - a, h: thickness, color,
                     });
                 }
-                if let Some(url) = span.link.as_deref().filter(|url| super::safe_external_link(url)) {
+                if let Some(url) = span.link.as_deref().filter(|url| super::safe_external_link(url) || url.starts_with('#')) {
                     decorations.push(DrawCmd::Rect {
                         x: a, y: (baseline + 1.0).min(y + height - thickness), w: b - a, h: thickness, color,
                     });

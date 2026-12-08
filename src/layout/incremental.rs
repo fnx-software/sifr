@@ -43,7 +43,7 @@ impl LayoutCache {
         // A later edit can change an earlier forward reference. Do not reuse
         // prefix checkpoints for reference-bearing documents until dependency
         // tracking can prove the resolved page map unchanged.
-        if crate::parser::validate_references(&doc.blocks)? || crate::parser::has_toc(&doc.blocks) || doc.blocks.iter().any(|block| matches!(block, Block::Image { .. } | Block::Float(crate::parser::FloatSpec { image: Some(_), .. }))) {
+        if crate::parser::validate_references(&doc.blocks)? || crate::parser::has_toc(&doc.blocks) || doc.blocks.iter().any(|block| matches!(block, Block::Image { .. } | Block::FullBleed { .. } | Block::Float(crate::parser::FloatSpec { image: Some(_), .. }))) {
             let pages = layout_pages(doc, fonts)?;
             let stats = ReuseStats { total_blocks: doc.blocks.len(), ..ReuseStats::default() };
             self.previous = Some(CachedLayout {
@@ -137,6 +137,7 @@ mod tests {
     fn document(blocks: Vec<Block>) -> LoadedDoc {
         LoadedDoc {
             title: "Incremental test".into(),
+            publication: Default::default(),
             theme: Theme::default(),
             monsters: HashMap::new(),
             blocks,

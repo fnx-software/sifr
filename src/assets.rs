@@ -93,3 +93,12 @@ impl RasterAsset {
         }
     }
 }
+
+
+/// Fit a raster to a box by cropping, never by stretching.
+pub(crate) fn cover_geometry(asset: &RasterAsset, x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    let scale = (w / asset.width as f32).max(h / asset.height as f32);
+    let width = asset.width as f32 * scale;
+    let height = asset.height as f32 * scale;
+    (x + (w - width) / 2.0, y + (h - height) / 2.0, width, height)
+}

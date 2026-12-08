@@ -975,3 +975,150 @@ fn invalid_components_fail_with_explicit_errors() {
         assert!(load_document(&path, &PluginRegistry::new()).is_err(), "{invocation}");
     }
 }
+
+
+#[test]
+fn publication_metadata_and_custom_trim_dimensions_export() {
+    use std::io::Read;
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    f.write("publication.toml", include_str!("../example/publication.toml"));
+    let path = f.write("publication.sifr", include_str!("../example/publication.sifr"));
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.title, "Carnet de publication");
+    assert_eq!(doc.publication.language(false), "fr-FR");
+    assert_eq!(doc.theme.page_dimensions(), (432.0,648.0));
+    assert_eq!(doc.theme.bleed, 9.0);
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 2);
+    assert!(matches!(pages[0][0], DrawCmd::Rect { x: 0.0, y: 0.0, w: 432.0, h: 648.0, .. }));
+    for format in ["pdf","png","html","epub"] {
+        let output = f.0.join(format!("publication.{format}"));
+        let result = compile(&path, format, &output);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            let html = fs::read_to_string(output).unwrap();
+            assert!(html.contains("lang=\"fr-FR\""));
+            assert!(html.contains("name=\"author\" content=\"Sifr Examples\""));
+        } else if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(output).unwrap()).unwrap();
+            let mut opf = String::new();
+            zip.by_name("OEBPS/content.opf").unwrap().read_to_string(&mut opf).unwrap();
+            assert!(opf.contains("<dc:language>fr-FR</dc:language>"));
+            assert!(opf.contains("<dc:creator>Sifr Examples</dc:creator>"));
+            assert!(opf.contains("urn:sifr:example:publication-fr"));
+            let mut nav = String::new();
+            zip.by_name("OEBPS/nav.xhtml").unwrap().read_to_string(&mut nav).unwrap();
+            assert!(nav.contains("<h1>Sommaire</h1>"));
+        }
+    }
+}
+#[test]
+fn rejects_invalid_custom_page_and_publication_settings() {
+    let f = Fixture::new();
+    for settings in [
+        "size=custom,page_width=432",
+        "size=custom,page_width=NaN,page_height=648",
+        "size=custom,page_width=2000,page_height=648",
+        "size=a4,page_width=432",
+        "bleed=-1",
+        "bleed=73",
+    ] {
+        let p = f.write("invalid.sifr", &format!("@page[{settings}]\nText\n"));
+        assert!(load_document(&p, &PluginRegistry::new()).is_err(), "{settings}");
+    }
+    f.write("metadata.toml", "[publication]\nlanguage = \"en_US\"\n");
+    let p = f.write("invalid.sifr", "@data(metadata.toml)\nText\n");
+    assert!(load_document(&p, &PluginRegistry::new()).is_err());
+}
+
+
+#[test]
+fn headings_emit_bookmarks_and_toc_and_page_refs_emit_internal_links() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let p = f.write("navigation.sifr", "@page[page_numbers=true,page_number_start=20]\n@toc[title=Contents]\n@pagebreak\n# Chapter {#chapter}\nSee page \\ref{details}.\n@pagebreak\n## Details {#details}\nReturn to \\ref{chapter}.\n");
+    let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 3);
+    for (page, id) in [(1,"chapter"), (2,"details")] {
+        assert!(pages[page].iter().any(|c| matches!(c, DrawCmd::Bookmark { anchor: Some(anchor), y, .. }
+            if anchor == id && *y >= doc.theme.margin)));
+    }
+    assert_eq!(pages[0].iter().filter(|c| matches!(c, DrawCmd::Link { url, .. } if url.starts_with('#'))).count(), 2);
+    assert!(pages[1].iter().any(|c| matches!(c, DrawCmd::Link { url, .. } if url == "#details")));
+    assert!(pages[2].iter().any(|c| matches!(c, DrawCmd::Link { url, .. } if url == "#chapter")));
+    let result = compile(&p, "pdf", &f.0.join("navigation.pdf"));
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}
+#[test]
+fn epub_css_uses_xhtml_direction_attributes_not_css_direction() {
+    use std::io::Read;
+    let f = Fixture::new();
+    let p = f.write("book.sifr", "# كتاب\n\n```rust\nlet x = 1;\n```\n\n> Hello\n");
+    let out = f.0.join("book.epub");
+    let result = compile(&p, "epub", &out);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let mut zip = zip::ZipArchive::new(fs::File::open(out).unwrap()).unwrap();
+    let mut css = String::new();
+    zip.by_name("OEBPS/style.css").unwrap().read_to_string(&mut css).unwrap();
+    assert!(!css.contains("direction:"));
+    let mut chapter = String::new();
+    zip.by_name("OEBPS/chapter_1.xhtml").unwrap().read_to_string(&mut chapter).unwrap();
+    assert!(chapter.contains("dir=\"rtl\""));
+    assert!(chapter.contains("<pre dir=\"ltr\">"));
+}
+
+
+#[test]
+fn crop_marks_reserve_space_outside_bleed_without_changing_trim_layout() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::layout_pages;
+    let f = Fixture::new();
+    f.write("publication.toml", include_str!("../example/publication.toml"));
+    let p = f.write("marks.sifr", include_str!("../example/print-marks.sifr"));
+    let mut doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.theme.mark_space(), 18.0);
+    let mut fonts = FontSystem::new();
+    let marked = layout_pages(&doc, &mut fonts).unwrap();
+    doc.theme.crop_marks = false;
+    assert_eq!(doc.theme.mark_space(), 0.0);
+    assert_eq!(marked, layout_pages(&doc, &mut fonts).unwrap());
+    let result = compile(&p, "pdf", &f.0.join("marks.pdf"));
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}
+
+
+#[test]
+fn full_bleed_artwork_is_cropped_and_preserves_all_exports() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    use std::io::Read;
+    let f = Fixture::new();
+    let mut image = tiny_skia::Pixmap::new(120, 60).unwrap();
+    image.fill(tiny_skia::Color::from_rgba8(190, 60, 30, 255));
+    image.save_png(f.0.join("art.png")).unwrap();
+    let path = f.write("cover.sifr", "@page[size=custom,page_width=432,page_height=648,bleed=9,crop_marks=true]\n@fullbleed[image=art.png,alt=Artwork]\n@pagebreak\n# Chapter\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.watched_files.len(), 2);
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 2);
+    assert!(matches!(pages[0][1], DrawCmd::FullBleed { .. }));
+    for format in ["pdf","png","html","epub"] {
+        let target = f.0.join(format!("cover.{format}"));
+        let result = compile(&path, format, &target);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(target).unwrap()).unwrap();
+            let mut chapter = String::new();
+            zip.by_name("OEBPS/chapter_1.xhtml").unwrap().read_to_string(&mut chapter).unwrap();
+            assert!(chapter.contains("class=\"sifr-fullbleed\""));
+            assert!(zip.by_name("OEBPS/images/image-1.png").is_ok());
+        }
+    }
+    let bad = f.write("bad.sifr", "# Body\n@fullbleed[image=art.png,alt=Artwork]\n");
+    let bad = load_document(&bad, &PluginRegistry::new()).unwrap();
+    assert!(layout_pages(&bad, &mut FontSystem::new()).is_err());
+}

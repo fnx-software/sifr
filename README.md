@@ -486,3 +486,21 @@ Float sides follow the document's reading order. Circle floats use `shape=circle
 ### Reusable components
 
 `@data(components.toml)` loads reusable declarative grid definitions. `@component[monster]{name="Red Dragon",hp=256}` expands a component with checked parameters and defaults into rich-text cards. See `example/components.sifr` and [component docs](docs/components.md). This is a safe placeholder subset, not full Handlebars.
+
+
+### Publishing foundations (v0.6 development)
+
+Use `@page[size=custom,page_width=432,page_height=648,bleed=9]` for a 6×9 inch trim and 9pt bleed. Dimensions are points. PDF media and bleed boxes include the symmetric bleed; the trim box defines the finished book. Background color extends through bleed; body geometry is unchanged. PNG is still rendered at trim size. Only ordinary RGB PDF is emitted; PDF/X, ICC output intent and CMYK conversion are not implemented.
+
+Load `@data(publication.toml)` containing a `[publication]` table to set title, language, authors, publisher, identifier, description, and contents_title independently of the visual theme. PDF receives title, language, authors, description and creator; EPUB gets the publisher, identifier, title, authors, language, description and navigation title; HTML gets corresponding language and metadata. Unspecified language uses the previous ar/en fallback. See `example/publication.sifr` and `docs/publishing.md`.
+
+
+### PDF navigation and EPUB direction conformance
+
+PDF headings now produce hierarchical bookmarks based on actual layout positions. TOC rows and numeric `\ref{id}` page references are clickable internal PDF destinations. EPUB and HTML use element `dir` attributes instead of CSS `direction`; code and numeric stat fields have explicit LTR direction. PDF bookmarks and internal links do not change PNG output. Explicit numeric page references remain fixed-layout only.
+
+
+`crop_marks = true` in `@page` or theme TOML reserves 18pt outside bleed on each edge and draws eight crop marks. It preserves trim layout; internal and external link coordinates follow the shifted origin. `example/print-marks.sifr` is a proof sample. Use `scripts/preflight_pdf.py ... --mark-space 18` for the expanded MediaBox. These are RGB crop marks, not CMYK registration marks or PDF/X output.
+
+
+`@fullbleed[image=cover.png,alt=Cover artwork]` places a local PNG/JPEG artwork at the start of an empty physical page. The PDF image uses cover-fit cropping and clips at the bleed box (never under the crop marks). PNG uses the corresponding trim crop. HTML/EPUB preserve the artwork as an embedded figure. Subsequent text deliberately overlays the artwork; add `@pagebreak` to start ordinary body pages. Headers/footers remain enabled if configured. Restarting a watch is not needed for tracked artwork edits; image-bearing documents use full reflow.

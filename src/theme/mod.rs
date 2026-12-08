@@ -27,6 +27,10 @@ impl std::str::FromStr for PageNumberAlign {
 pub struct Theme {
     pub font_family: Option<String>,
     pub page_size: String,
+    pub page_width: Option<f32>,
+    pub page_height: Option<f32>,
+    pub bleed: f32,
+    pub crop_marks: bool,
     pub dir: Option<String>,
     pub paragraph_dir: Option<String>,
     pub widow_control: bool,
@@ -54,6 +58,10 @@ impl Default for Theme {
         Self {
             font_family: Some("Arial".to_string()),
             page_size: "a4".to_string(),
+            page_width: None,
+            page_height: None,
+            bleed: 0.0,
+            crop_marks: false,
             dir: None,
             paragraph_dir: None,
             widow_control: false,
@@ -80,6 +88,20 @@ impl Default for Theme {
 
 impl Theme {
     pub fn validate(&self) -> Result<(), String> {
+        if self.page_size.eq_ignore_ascii_case("custom") {
+            let (Some(w), Some(h)) = (self.page_width, self.page_height) else {
+                return Err("Custom page size requires page_width and page_height in points".into());
+            };
+            if !w.is_finite() || !h.is_finite() || !(144.0..=1440.0).contains(&w)
+                || !(144.0..=1440.0).contains(&h) || w * h > 1_777_777.0 {
+                return Err("Custom trim dimensions must be 144–1440 points and within the supported pixel budget".into());
+            }
+        } else if self.page_width.is_some() || self.page_height.is_some() {
+            return Err("page_width and page_height require size=custom".into());
+        }
+        if !self.bleed.is_finite() || !(0.0..=72.0).contains(&self.bleed) {
+            return Err("Bleed must be between 0 and 72 points".into());
+        }
         let (w, h) = self.page_dimensions();
         if !self.margin.is_finite() || self.margin < 0.0
             || w - self.margin * 2.0 < 80.0 || h - self.margin * 2.0 < 80.0
@@ -113,11 +135,14 @@ impl Theme {
                 return Err(format!("Invalid direction: {dir}"));
             }
         }
-        if !["a4", "a5", "b5", "letter"].iter().any(|v| self.page_size.eq_ignore_ascii_case(v)) {
+        if !["a4", "a5", "b5", "letter", "custom"].iter().any(|v| self.page_size.eq_ignore_ascii_case(v)) {
             return Err(format!("Invalid page size: {}", self.page_size));
         }
         Ok(())
     }
+
+    /// Space outside the bleed area reserved for crop marks.
+    pub fn mark_space(&self) -> f32 { if self.crop_marks { 18.0 } else { 0.0 } }
 
     pub fn text_direction(&self) -> Option<&str> {
         self.paragraph_dir.as_deref().or(self.dir.as_deref())
@@ -125,6 +150,7 @@ impl Theme {
 
     pub fn page_dimensions(&self) -> (f32, f32) {
         match self.page_size.to_lowercase().as_str() {
+            "custom" => (self.page_width.unwrap_or(0.0), self.page_height.unwrap_or(0.0)),
             "a5" => (420.0, 595.0),
             "letter" => (612.0, 792.0),
             "b5" => (499.0, 709.0),

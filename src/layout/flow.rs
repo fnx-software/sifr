@@ -457,6 +457,13 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     ) -> Result<(), String> {
         match block {
             Block::Component { .. } => return Err("Component must be expanded by load_document before layout".into()),
+            Block::FullBleed { path, .. } => {
+                if self.commands.len() != 1 || self.column != 0 || self.y != self.theme.margin {
+                    return Err("Full-bleed artwork must begin an empty physical page; add @pagebreak before it".into());
+                }
+                let asset = crate::assets::read_asset(std::path::Path::new(path))?;
+                self.commands.push(DrawCmd::FullBleed { asset });
+            }
             Block::Float(spec) => self.place_float(spec)?,
             Block::Grid(spec) => self.grid(spec)?,
             Block::Place(spec) => self.place_text(spec)?,
@@ -466,7 +473,20 @@ impl<'a, 'f> PageFlow<'a, 'f> {
                 if self.commands.len() > 1 { self.next_page()?; }
             }
             Block::Heading { level, spans, anchor } => {
+                let start_page = self.pages.len();
+                let start_command = self.commands.len();
                 let first_page = self.heading(*level, spans)?;
+                if let Some(page) = first_page {
+                    let commands = if page == self.pages.len() { &mut self.commands } else { &mut self.pages[page] };
+                    let offset = if page == start_page { start_command } else { 0 };
+                    let location = commands.iter().skip(offset).find_map(|cmd| match cmd {
+                        DrawCmd::RichLine { x_start, y, .. } => Some((*x_start, *y)),
+                        _ => None,
+                    });
+                    if let Some((x, y)) = location {
+                        commands.push(DrawCmd::Bookmark { anchor: anchor.clone(), title: crate::parser::plain_text(spans), level: *level, x, y });
+                    }
+                }
                 if let Some(id) = anchor {
                     let page = first_page.ok_or_else(|| format!("Empty anchored heading: {id}"))?;
                     let initial = if self.theme.page_numbers { u64::from(self.theme.page_number_start) } else { 1 };

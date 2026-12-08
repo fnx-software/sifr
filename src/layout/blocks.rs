@@ -363,6 +363,8 @@ impl PageFlow<'_, '_> {
             } else {
                 (left + indent, right - number_width - 14.0, right - number_width)
             };
+            let top = self.y;
+            let height = lines.len().max(1) as f32 * style.height;
             self.emit(number, number_x, number_x + number_width, number_style);
             for line in lines {
                 let line_width = self.measure.measure(self.fonts, &line, style.size, style.height, style.rtl);
@@ -370,6 +372,7 @@ impl PageFlow<'_, '_> {
                 self.emit(line, start, end, style);
                 self.y += style.height;
             }
+            self.commands.push(DrawCmd::Link { x: left, y: top, w: right - left, h: height, url: format!("#{}", entry.anchor) });
             self.y += 4.0;
         }
         self.y += 9.0;

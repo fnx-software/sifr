@@ -164,7 +164,7 @@
 - [x] Full/incremental layout parity tests and multi-page geometry tests.
 - [x] Verify CI and macOS tests (34 passed); real numbered PDF generation succeeded.
 - [x] External PDF link annotations, TOC and custom running decorations.
-- [ ] Clickable internal PDF references and additional numbering styles.
+- [~] Clickable internal PDF references, TOC links and heading outlines implemented; CI pending. Additional numbering styles pending.
 
 ## Named anchors and page references
 
@@ -194,3 +194,15 @@
 - [~] Independent paragraph direction and opt-in widow control; page-coordinate text overlays and stacked marginal notes. CI and visual verification pending.
 - [x] a4dc99c: 66 Rust tests pass in Linux CI, including independent paragraph direction, widow control, positioned boxes and marginal notes; new visual QA pending.
 - [~] Reusable TOML grid components with checked parameters/defaults and literal interpolation; CI pending.
+
+## v0.6 publishing foundations
+
+- [~] Custom trim geometry and symmetric bleed, PDF TrimBox/BleedBox, background extension and shifted PDF annotations (CI pending).
+- [~] Publication metadata for PDF/HTML/EPUB with explicit language and identifier (CI pending).
+- [~] Independent Poppler geometry/font preflight and EPUBCheck workflow (verification pending).
+- [ ] PDF/X, ICC output intent, CMYK conversion, printer marks and full-bleed artwork.
+- [ ] Full visual regression and release conformance gates.
+- [x] e85cf37: 72 Rust tests passed on macOS/Linux, representative PDF parity and physical PDF preflight passed; EPUBCheck rejected three CSS direction declarations.
+- [~] Correct EPUB CSS direction and add actual PDF outlines/internal destinations; CI pending.
+- [~] Crop marks, distinct media/bleed/trim boxes and external geometry verification for proof PDFs; CI pending.
+- [~] Full-bleed local raster artwork, cover-fit crop, clipping and trim PNG parity; four-format regression added, CI pending.
