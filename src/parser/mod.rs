@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use serde::Deserialize;
 use crate::plugin::PluginRegistry;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct RichSpan {
     pub text: String,
     pub bold: bool,

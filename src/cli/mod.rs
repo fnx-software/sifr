@@ -63,17 +63,35 @@ pub fn compile_once(
     font_system: &mut FontSystem,
     swash_cache: &mut SwashCache,
 ) -> Result<(Vec<PathBuf>, PathBuf, u128), String> {
+    compile_inner(input, format, output, Some(font_system), Some(swash_cache))
+}
+
+fn compile_inner(
+    input: &Path,
+    format: OutputFormat,
+    output: Option<&Path>,
+    font_system: Option<&mut FontSystem>,
+    swash_cache: Option<&mut SwashCache>,
+) -> Result<(Vec<PathBuf>, PathBuf, u128), String> {
     let t0 = Instant::now();
     let doc = load_document(input, &PluginRegistry::new())?;
     validate_output(&doc.blocks, format)?;
     let out_path = output.map(PathBuf::from).unwrap_or_else(|| default_output_path(input, format));
+    if let Ok(existing) = fs::canonicalize(&out_path) {
+        if doc.watched_files.contains(&existing) {
+            return Err(format!("Output would overwrite source dependency: {}", out_path.display()));
+        }
+    }
     
     match format {
         OutputFormat::Pdf => {
+            let font_system = font_system.ok_or("Missing font system")?;
             let pages = layout_pages(&doc, font_system)?;
             PdfRenderer::render(&doc, &pages, &out_path, font_system)?;
         }
         OutputFormat::Png => {
+            let font_system = font_system.ok_or("Missing font system")?;
+            let swash_cache = swash_cache.ok_or("Missing raster cache")?;
             let pages = layout_pages(&doc, font_system)?;
             PngRenderer::render(&doc, &pages, &out_path, font_system, swash_cache)?;
         }
@@ -91,17 +109,21 @@ fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
 
 pub fn run() {
     let cli = Cli::parse();
-    let mut font_system = FontSystem::new();
-    
-    if Path::new("fonts").exists() {
-        font_system.db_mut().load_fonts_dir("fonts");
-    }
-    
-    let mut swash_cache = SwashCache::new();
+    let format = match &cli.command {
+        Commands::Compile { format, .. } | Commands::Watch { format, .. } => *format,
+    };
+    let mut font_system = matches!(format, OutputFormat::Pdf | OutputFormat::Png).then(|| {
+        let mut fonts = FontSystem::new();
+        if Path::new("fonts").exists() {
+            fonts.db_mut().load_fonts_dir("fonts");
+        }
+        fonts
+    });
+    let mut swash_cache = (format == OutputFormat::Png).then(SwashCache::new);
     
     match cli.command {
         Commands::Compile { input, format, output } => {
-            match compile_once(&input, format, output.as_deref(), &mut font_system, &mut swash_cache) {
+            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut()) {
                 Ok((_, out, ms)) => println!("✅ تم البناء خلال {ms}ms -> {}", out.display()),
                 Err(e) => {
                     eprintln!("❌ {e}");
@@ -111,7 +133,7 @@ pub fn run() {
         }
         Commands::Watch { input, format, output } => {
             let mut watched = vec![fs::canonicalize(&input).unwrap_or_else(|_| input.clone())];
-            match compile_once(&input, format, output.as_deref(), &mut font_system, &mut swash_cache) {
+            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut()) {
                 Ok((files, out, ms)) => {
                     watched = files;
                     println!("✅ تم البناء الأول خلال {ms}ms -> {}", out.display());
@@ -127,7 +149,7 @@ pub fn run() {
                 
                 if current_stamps != last_stamps {
                     thread::sleep(Duration::from_millis(40));
-                    match compile_once(&input, format, output.as_deref(), &mut font_system, &mut swash_cache) {
+                    match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut()) {
                         Ok((files, out, ms)) => {
                             watched = files;
                             last_stamps = watched.iter().map(|p| file_stamp(p)).collect();

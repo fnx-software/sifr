@@ -189,3 +189,56 @@ fn epub_metadata_is_not_hardcoded() {
     }
     assert_ne!(ids[0], ids[1]);
 }
+
+
+#[test]
+fn unbreakable_text_fails_instead_of_overflowing() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::layout_pages;
+    let f = Fixture::new();
+    let input = f.write("long.sifr", &format!("# Long\n\n{}\n", "W".repeat(1000)));
+    let doc = load_document(&input, &PluginRegistry::new()).unwrap();
+    let result = layout_pages(&doc, &mut FontSystem::new());
+    assert!(matches!(result, Err(message) if message.contains("Unbreakable text")));
+}
+
+#[test]
+fn output_cannot_overwrite_source_or_included_file() {
+    let f = Fixture::new();
+    let included = f.write("chapter.sifr", "Chapter\n");
+    let entry = f.write("book.sifr", "@include(chapter.sifr)\n");
+    for target in [&entry, &included] {
+        let original = fs::read(target).unwrap();
+        let result = compile(&entry, "html", target);
+        assert!(!result.status.success());
+        assert_eq!(fs::read(target).unwrap(), original);
+    }
+}
+
+#[test]
+fn long_statblock_wraps_inside_card() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let action = "Dragon breath and magic. ".repeat(20);
+    f.write("data.toml", &format!("[monsters.dragon]\nname = \"Dragon\"\nkind = \"Monster\"\nac = 10\nhp = 20\nstats = \"STR 10\"\naction = \"{action}\"\n"));
+    let entry = f.write("book.sifr", "@data(data.toml)\n@StatBlock(id=\"dragon\")\n");
+    let doc = load_document(&entry, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let lines: Vec<_> = pages.iter().flat_map(|page| page.iter()).filter_map(|cmd| {
+        if let DrawCmd::RichLine { spans, .. } = cmd { Some(plain_text(spans)) } else { None }
+    }).collect();
+    assert!(lines.len() > 5);
+    assert_eq!(lines.join(" ").matches("Dragon breath and magic.").count(), 20);
+}
+
+#[test]
+fn circle_only_page_break_is_preserved() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::layout_pages;
+    let f = Fixture::new();
+    let entry = f.write("book.sifr", "@circle(cx=100, cy=100, r=30)\n@pagebreak\n# Next\n");
+    let doc = load_document(&entry, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 2);
+}

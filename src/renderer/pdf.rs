@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::fs;
 use std::path::Path;
-use cosmic_text::{fontdb, Attrs, Buffer, Family, FontSystem, Metrics, Shaping};
+use cosmic_text::{fontdb, Buffer, FontSystem, Metrics};
 use krilla::color::rgb;
 use krilla::geom::{PathBuilder as PdfPathBuilder, Point};
 use krilla::num::NormalizedF32;
@@ -10,7 +10,7 @@ use krilla::page::PageSettings;
 use krilla::paint::Fill;
 use krilla::text::{Font as PdfFont, GlyphId, KrillaGlyph};
 use krilla::Document;
-use crate::layout::{DrawCmd, PositionedGlyph, measure_rich_width, span_attrs, directional_spans};
+use crate::layout::{DrawCmd, PositionedGlyph, prepare_line};
 use crate::parser::LoadedDoc;
 use super::Renderer;
 
@@ -53,10 +53,7 @@ fn export_pdf(
 ) -> Result<(), String> {
     let (page_w, page_h) = doc.theme.page_dimensions();
     let font_family = doc.theme.font_family.as_deref();
-    let base_attrs = match font_family {
-        Some(name) if !name.trim().is_empty() => Attrs::new().family(Family::Name(name.trim())),
-        _ => Attrs::new(),
-    };
+    let mut buf = Buffer::new(font_system, Metrics::new(12.0, 18.0));
     let mut document = Document::new();
     
     for page_cmds in pages {
@@ -102,23 +99,14 @@ fn export_pdf(
                     }
                 }
                 DrawCmd::RichLine { spans, x_start, x_end, y, font_size, line_height, color, rtl } => {
-                    let directed = directional_spans(spans, *rtl);
-                    let spans = &directed;
-                    let line_w = measure_rich_width(font_system, spans, *font_size, *line_height, font_family);
-                    let draw_x = if *rtl { x_end - line_w } else { *x_start };
-                    let mut buf = Buffer::new(font_system, Metrics::new(*font_size, *line_height));
+                    prepare_line(&mut buf, font_system, spans, *font_size, *line_height, font_family, *rtl);
                     let (line_text_owned, positioned): (String, Vec<PositionedGlyph>) = {
                         let mut b = buf.borrow_with(font_system);
-                        b.set_size(Some((line_w + 2.0).max(10.0)), Some(line_height * 1.5));
-                        let pairs: Vec<(&str, Attrs<'_>)> = spans
-                            .iter()
-                            .map(|s| (s.text.as_str(), span_attrs(&base_attrs, s.bold, s.italic)))
-                            .collect();
-                        b.set_rich_text(pairs, &base_attrs, Shaping::Advanced, None);
                         let mut out = Vec::new();
                         let mut run_str = String::new();
                         for run in b.layout_runs() {
                             if run_str.is_empty() { run_str = run.text.to_string(); }
+                            let draw_x = if *rtl { x_end - run.line_w } else { *x_start };
                             let baseline_y = y + run.line_y;
                             for g in run.glyphs {
                                 let fsize = g.font_size.max(0.1);
@@ -144,7 +132,9 @@ fn export_pdf(
                         rule: Default::default(),
                     }));
                     for pg in positioned {
-                        if let Some(pdf_font) = get_or_load_pdf_font(font_system, pdf_font_cache, pg.font_id) {
+                        let pdf_font = get_or_load_pdf_font(font_system, pdf_font_cache, pg.font_id)
+                            .ok_or_else(|| format!("Unable to embed PDF font {:?}", pg.font_id))?;
+                        {
                             let kg = KrillaGlyph::new(
                                 GlyphId::new(pg.glyph_id as u32),
                                 pg.w / pg.font_size, 0.0, 0.0, 0.0, pg.start..pg.end, None,

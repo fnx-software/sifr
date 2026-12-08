@@ -1,0 +1,37 @@
+name: Document benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/benchmark.py'
+      - '.github/workflows/benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: benchmark
+      - name: Install test fonts
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-core
+      - name: Build baseline and candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/sifr-baseline" 815292307ae3b21cc10f6616e0f2aafb9eebe071
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target"
+          cargo build --locked --release --manifest-path "$RUNNER_TEMP/sifr-baseline/Cargo.toml"
+          cp "$CARGO_TARGET_DIR/release/sifr" "$RUNNER_TEMP/sifr-before"
+          cargo build --locked --release
+          cp "$CARGO_TARGET_DIR/release/sifr" "$RUNNER_TEMP/sifr-after"
+      - name: Compare compile time
+        run: python3 scripts/benchmark.py --baseline "$RUNNER_TEMP/sifr-before" --candidate "$RUNNER_TEMP/sifr-after" --runs 3

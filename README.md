@@ -265,3 +265,25 @@ MIT License — انظر `LICENSE`.
 PDF/PNG currently support the v0.3 paged block set. Advanced Markdown blocks (images, tables, code blocks, blockquotes and horizontal rules) require further paged-layout work; the CLI now fails explicitly instead of dropping those blocks. EPUB image packaging and custom plugin rendering are not implemented. Legacy Sifr `*bold*` and `_italic_` remain supported. Unicode first-strong direction is used for automatic paragraph direction; visual bidi validation is still required.
 
 EPUB uses a deterministic, non-cryptographic content fingerprint as a fallback identifier. The modification time is generated in UTC; set `SOURCE_DATE_EPOCH` to reproduce timestamps. Publisher-supplied publication identifiers and explicit language metadata remain future work.
+
+
+## Performance and development builds
+
+```bash
+cargo build --locked --profile fast  # opt-in, lower optimization + incremental
+cargo build --locked --release       # production, unchanged optimization
+cargo check --locked --all-targets   # quick feedback without linking
+python3 scripts/benchmark.py --candidate target/release/sifr
+```
+
+For before/after results, pass a release executable built from baseline commit
+`8152923` via `--baseline /path/to/sifr-before`. The benchmark reports median
+whole-process PDF, HTML and EPUB export time for repeated and varied text. A CI
+benchmark job compares release executables; timing is informational, not a flaky
+pass/fail threshold.
+
+The paged flow retains exact greedy line measurements, with a bounded
+per-document width cache and reusable shaping buffer. PDF and PNG shape each
+rendered line once, and semantic exports no longer initialize system fonts.
+Unbreakable words wider than a clear line now fail explicitly instead of
+overflowing; automatic grapheme splitting is not implemented.

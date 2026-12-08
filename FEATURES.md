@@ -125,3 +125,13 @@
 - [x] Replace fixed EPUB identifier and modification date with generated metadata and `SOURCE_DATE_EPOCH` support (pending CI).
 - [ ] Explicit publisher identifier, language metadata, and EPUBCheck conformance.
 - [ ] General declarative components and full advanced paged layout (unchanged roadmap).
+
+
+## P0 performance / code health
+
+- [x] Separate page flow, text shaping and float geometry modules.
+- [x] Reuse shaping buffers, bounded exact width cache, no duplicate renderer measurement.
+- [x] Lazy font setup for HTML/EPUB and opt-in fast Cargo profile.
+- [x] Guard source overwrite; reject unbreakable line overflow; wrap StatBlock rows.
+- [x] Regression tests and baseline/candidate benchmark workflow.
+- [ ] Confirm CI, benchmark measurements, and visual output parity.
