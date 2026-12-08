@@ -31,10 +31,13 @@ jobs:
       - name: Export publication fixtures
         run: |
           target/release/sifr compile example/publication.sifr -f pdf
+          target/release/sifr compile example/print-marks.sifr -f pdf
           target/release/sifr compile example/publication.sifr -f epub
           target/release/sifr compile example/markdown.sifr -f epub
       - name: Verify real PDF page boxes and embedded fonts
-        run: python3 scripts/preflight_pdf.py example/publication.pdf --trim-width 432 --trim-height 648 --bleed 9
+        run: |
+          python3 scripts/preflight_pdf.py example/publication.pdf --trim-width 432 --trim-height 648 --bleed 9
+          python3 scripts/preflight_pdf.py example/print-marks.pdf --trim-width 432 --trim-height 648 --bleed 9 --mark-space 18
       - name: Verify EPUB structure and content
         run: |
           epubcheck example/publication.epub

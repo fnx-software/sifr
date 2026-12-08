@@ -498,3 +498,6 @@ Load `@data(publication.toml)` containing a `[publication]` table to set title, 
 ### PDF navigation and EPUB direction conformance
 
 PDF headings now produce hierarchical bookmarks based on actual layout positions. TOC rows and numeric `\ref{id}` page references are clickable internal PDF destinations. EPUB and HTML use element `dir` attributes instead of CSS `direction`; code and numeric stat fields have explicit LTR direction. PDF bookmarks and internal links do not change PNG output. Explicit numeric page references remain fixed-layout only.
+
+
+`crop_marks = true` in `@page` or theme TOML reserves 18pt outside bleed on each edge and draws eight crop marks. It preserves trim layout; internal and external link coordinates follow the shifted origin. `example/print-marks.sifr` is a proof sample. Use `scripts/preflight_pdf.py ... --mark-space 18` for the expanded MediaBox. These are RGB crop marks, not CMYK registration marks or PDF/X output.

@@ -32,3 +32,8 @@ epubcheck example/publication.epub
 ```
 
 Poppler checks page boxes and font embedding; EPUBCheck checks the EPUB package. Neither validates all visual/typographic requirements. Do not claim PDF/X compliance: krilla's PDF/A and PDF/UA configuration is not a PDF/X validator, and a PDF with boxes is not automatically a PDF/X document. Output intent, ICC color transforms, printer-specific profile selection, and an independent PDF/X validator remain mandatory release work.
+
+
+### Crop marks
+
+Enable `crop_marks=true` to reserve 18pt of media outside the bleed area. A 432×648pt trim with 9pt bleed and 18pt mark space has a 486×702pt MediaBox, an inset 450×666pt BleedBox, and the original trim inset by 27pt. The eight marks stay outside bleed; they use RGB black. PNG and reflowable formats ignore marks. Test `example/print-marks.sifr` with `--mark-space 18` in the geometry preflight script. Full-bleed artwork and color-managed production remain future work.

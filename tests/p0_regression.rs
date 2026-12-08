@@ -1070,3 +1070,22 @@ fn epub_css_uses_xhtml_direction_attributes_not_css_direction() {
     assert!(chapter.contains("dir=\"rtl\""));
     assert!(chapter.contains("<pre dir=\"ltr\">"));
 }
+
+
+#[test]
+fn crop_marks_reserve_space_outside_bleed_without_changing_trim_layout() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::layout_pages;
+    let f = Fixture::new();
+    f.write("publication.toml", include_str!("../example/publication.toml"));
+    let p = f.write("marks.sifr", include_str!("../example/print-marks.sifr"));
+    let mut doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.theme.mark_space(), 18.0);
+    let mut fonts = FontSystem::new();
+    let marked = layout_pages(&doc, &mut fonts).unwrap();
+    doc.theme.crop_marks = false;
+    assert_eq!(doc.theme.mark_space(), 0.0);
+    assert_eq!(marked, layout_pages(&doc, &mut fonts).unwrap());
+    let result = compile(&p, "pdf", &f.0.join("marks.pdf"));
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}

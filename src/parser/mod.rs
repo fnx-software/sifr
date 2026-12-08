@@ -249,6 +249,7 @@ fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) -> Result<(), St
             "page_width" => theme.page_width = Some(v.parse().map_err(|_| format!("Invalid {k}: {v}"))?),
             "page_height" => theme.page_height = Some(v.parse().map_err(|_| format!("Invalid {k}: {v}"))?),
             "bleed" => theme.bleed = v.parse().map_err(|_| format!("Invalid {k}: {v}"))?,
+            "crop_marks" => theme.crop_marks = v.parse().map_err(|_| format!("Invalid {k}: {v}"))?,
             "font" | "font_family" => theme.font_family = Some(v.clone()),
             "dir" | "direction" => theme.dir = Some(v.clone()),
             "paragraph_dir" => theme.paragraph_dir = Some(v.clone()),

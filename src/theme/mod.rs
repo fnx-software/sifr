@@ -30,6 +30,7 @@ pub struct Theme {
     pub page_width: Option<f32>,
     pub page_height: Option<f32>,
     pub bleed: f32,
+    pub crop_marks: bool,
     pub dir: Option<String>,
     pub paragraph_dir: Option<String>,
     pub widow_control: bool,
@@ -60,6 +61,7 @@ impl Default for Theme {
             page_width: None,
             page_height: None,
             bleed: 0.0,
+            crop_marks: false,
             dir: None,
             paragraph_dir: None,
             widow_control: false,
@@ -138,6 +140,9 @@ impl Theme {
         }
         Ok(())
     }
+
+    /// Space outside the bleed area reserved for crop marks.
+    pub fn mark_space(&self) -> f32 { if self.crop_marks { 18.0 } else { 0.0 } }
 
     pub fn text_direction(&self) -> Option<&str> {
         self.paragraph_dir.as_deref().or(self.dir.as_deref())

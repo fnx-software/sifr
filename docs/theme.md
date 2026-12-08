@@ -36,3 +36,6 @@ Page size: a4, a5, b5, letter. Distances are points, colors are RGB triplets. Di
 ## Custom trim and bleed
 
 `page_size = "custom"` with both `page_width` and `page_height` in points (144–1440 each; additional pixel budget applies). For `@page`, use `size=custom`. `bleed` is optional symmetric PDF bleed (0–72pt); PDF layout coordinates are relative to trim and its background extends through bleed. PNG remains trim-size. This does not provide print color management or PDF/X.
+
+
+`crop_marks = true` reserves 18pt of physical media outside bleed and adds RGB crop marks in PDF; trim geometry and all other export formats are unchanged.

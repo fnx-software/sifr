@@ -1,0 +1,12 @@
+@data(publication.toml)
+@page[size=custom,page_width=432,page_height=648,bleed=9,crop_marks=true,margin=36,page_numbers=true]
+
+# Printer marks {#first}
+
+This proof has an independent trim box, bleed area and outer crop-mark area.
+
+@pagebreak
+
+# Second page
+
+Return to page \ref{first}.
