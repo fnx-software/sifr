@@ -1,4 +1,4 @@
-mod markdown;
+pub(crate) mod markdown;
 mod commands;
 
 pub use markdown::{detect_rtl, plain_text};
