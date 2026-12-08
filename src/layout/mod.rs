@@ -165,7 +165,8 @@ fn tokens_to_line_spans(tokens: &[RichToken]) -> Vec<RichSpan> {
     out
 }
 
-pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Vec<Vec<DrawCmd>> {
+pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec<Vec<DrawCmd>>, String> {
+    doc.theme.validate()?;
     let theme = &doc.theme;
     let (page_w, page_h) = theme.page_dimensions();
     let font_family = theme.font_family.as_deref();
@@ -360,32 +361,12 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Vec<Vec<Dr
                     cursor_y += card_h + 18.0;
                 }
             }
-            Block::Image { path: _, alt: _, width: _, caption: _ } => {
-                // TODO: Implement image rendering
-                // For now, skip
-            }
-            Block::CodeBlock { lang: _, code: _ } => {
-                // TODO: Implement code block rendering
-                // For now, skip
-            }
-            Block::Table { headers: _, rows: _ } => {
-                // TODO: Implement table rendering
-                // For now, skip
-            }
-            Block::Blockquote(_inner) => {
-                // TODO: Implement blockquote rendering
-                // For now, skip
-            }
-            Block::HorizontalRule => {
-                // TODO: Implement horizontal rule rendering
-                // For now, skip
-            }
-            Block::PluginBlock { plugin_name: _, data: _ } => {
-                // TODO: Implement plugin block rendering
-                // For now, skip
-            }
+            Block::Image { .. } => return Err("Images are not supported in paged output yet".to_string()),
+            Block::CodeBlock { .. } | Block::Table { .. } | Block::Blockquote(_) | Block::HorizontalRule =>
+                return Err("Advanced Markdown blocks are not supported in paged output yet".to_string()),
+            Block::PluginBlock { .. } => return Err("Custom plugins are not supported in paged output yet".to_string()),
         }
     }
     pages.push(cmds);
-    pages
+    Ok(pages)
 }

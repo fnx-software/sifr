@@ -70,11 +70,11 @@ pub fn compile_once(
     
     match format {
         OutputFormat::Pdf => {
-            let pages = layout_pages(&doc, font_system);
+            let pages = layout_pages(&doc, font_system)?;
             PdfRenderer::render(&doc, &pages, &out_path, font_system)?;
         }
         OutputFormat::Png => {
-            let pages = layout_pages(&doc, font_system);
+            let pages = layout_pages(&doc, font_system)?;
             PngRenderer::render(&doc, &pages, &out_path, font_system, swash_cache)?;
         }
         OutputFormat::Html => HtmlRenderer::render(&doc, &out_path)?,
@@ -82,6 +82,7 @@ pub fn compile_once(
     }
     Ok((doc.watched_files, out_path, t0.elapsed().as_millis()))
 }
+
 fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
     let meta = fs::metadata(path).ok()?;
     let mtime = meta.modified().ok()?;
@@ -142,6 +143,7 @@ pub fn run() {
         }
     }
 }
+
 fn validate_output(blocks: &[Block], format: OutputFormat) -> Result<(), String> {
     for block in blocks {
         let unsupported = match block {

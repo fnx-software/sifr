@@ -36,12 +36,35 @@ fn spans_to_html(spans: &[RichSpan]) -> String {
         if sp.strikethrough {
             s = format!("<del>{}</del>", s);
         }
-        if let Some(url) = &sp.link {
+        if let Some(url) = sp.link.as_deref().filter(|url| safe_link(url)) {
             s = format!("<a href=\"{}\">{}</a>", esc_xml(url), s);
         }
         out.push_str(&s);
     }
     out
+}
+
+fn safe_link(url: &str) -> bool {
+    if url.is_empty() || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    if let Some((scheme, _)) = url.split_once(':') {
+        ["https", "http", "mailto"].iter().any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+    } else {
+        true
+    }
+}
+
+fn css_string(value: &str) -> String {
+    let mut escaped = String::new();
+    for c in value.chars() {
+        if c == '"' || c == '\\' || c == '<' || c == '>' || c.is_control() {
+            escaped.push_str(&format!("\\{:x} ", c as u32));
+        } else {
+            escaped.push(c);
+        }
+    }
+    escaped
 }
 
 fn rgb_hex(c: [u8; 3]) -> String {
@@ -63,7 +86,7 @@ pub(crate) fn doc_is_rtl(doc: &LoadedDoc) -> bool {
 }
 
 pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
-    let font = theme.font_family.as_deref().unwrap_or("sans-serif");
+    let font = css_string(theme.font_family.as_deref().unwrap_or("sans-serif"));
     let dir = if rtl { "rtl" } else { "ltr" };
     format!(
         r#"body {{
@@ -263,6 +286,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
 }
 
 fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
+    validate_semantic_blocks(&doc.blocks, true)?;
     let rtl = doc_is_rtl(doc);
     let css = build_theme_css(&doc.theme, rtl);
     let body = blocks_to_html_body(&doc.blocks, &doc.monsters, doc.theme.dir.as_deref());
@@ -273,4 +297,18 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         esc_xml(&doc.title)
     );
     fs::write(out_path, html).map_err(|e| format!("Failed to write HTML: {e}"))
+}
+
+pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> Result<(), String> {
+    for block in blocks {
+        match block {
+            Block::Image { .. } if !allow_images =>
+                return Err("EPUB image packaging is not supported yet".to_string()),
+            Block::PluginBlock { .. } =>
+                return Err("Custom plugin rendering is not supported yet".to_string()),
+            Block::Blockquote(inner) => validate_semantic_blocks(inner, allow_images)?,
+            _ => {}
+        }
+    }
+    Ok(())
 }

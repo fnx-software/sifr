@@ -40,8 +40,8 @@ fn rtl(text: &str, forced: Option<&str>) -> bool {
 
 #[test]
 fn unicode_first_strong_and_explicit_direction() {
-    for text in ["123 العربية", "١٢٣ English", "؟ English", "é العربية", "漢字 العربية", "עברית English", "English العربية"] {
-        let expected = text == "123 العربية" || text == "עברית English";
+    for text in ["123 العربية", "١٢٣ English", "، English", "؟ English", "é العربية", "漢字 العربية", "עברית English", "English العربية"] {
+        let expected = text == "123 العربية" || text == "עברית English" || text == "؟ English";
         assert_eq!(rtl(text, None), expected, "{text}");
     }
     assert!(rtl("English", Some("RTL")));
@@ -129,4 +129,63 @@ fn paged_export_rejects_unsupported_content() {
     assert!(!result.status.success());
     assert!(!output.exists());
     assert!(String::from_utf8_lossy(&result.stderr).contains("not supported"));
+}
+
+#[test]
+fn mixed_direction_layout_and_geometry() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let input = f.write("book.sifr", "@page[size = a5, margin = 40]\n# Sifr\n\n١٢٣ English\n\nالعربية Rust 123\n");
+    let doc = load_document(&input, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let (width, height) = doc.theme.page_dimensions();
+    let mut saw_rtl = false;
+    let mut saw_ltr = false;
+    for page in pages {
+        for cmd in page {
+            if let DrawCmd::RichLine { spans, rtl, x_start, x_end, y, line_height, .. } = cmd {
+                assert!(x_start >= doc.theme.margin && x_end <= width - doc.theme.margin);
+                assert!(x_start < x_end && y >= doc.theme.margin && y + line_height <= height - doc.theme.margin);
+                let text = plain_text(&spans);
+                if text.contains("English") { assert!(!rtl); saw_ltr = true; }
+                if text.contains("العربية") { assert!(rtl); saw_rtl = true; }
+            }
+        }
+    }
+    assert!(saw_rtl && saw_ltr);
+}
+
+#[test]
+fn semantic_export_rejects_unsafe_links() {
+    let f = Fixture::new();
+    let input = f.write("book.sifr", "# Book\n\n[unsafe](javascript:alert)\n\n[web](https://example.org)\n");
+    let output = f.0.join("book.html");
+    let result = compile(&input, "html", &output);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let html = fs::read_to_string(output).unwrap();
+    assert!(!html.contains("href=\"javascript:"));
+    assert!(html.contains("href=\"https://example.org\""));
+}
+
+#[test]
+fn epub_metadata_is_not_hardcoded() {
+    use std::io::Read;
+    let f = Fixture::new();
+    let mut ids = Vec::new();
+    for (name, body) in [("one", "# Book One\n\nText\n"), ("two", "# Book Two\n\nOther\n")] {
+        let input = f.write(&format!("{name}.sifr"), body);
+        let output = f.0.join(format!("{name}.epub"));
+        let result = Command::new(env!("CARGO_BIN_EXE_sifr"))
+            .args(["compile"]).arg(&input).args(["-f", "epub", "-o"]).arg(&output)
+            .env("SOURCE_DATE_EPOCH", "0").output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        let mut zip = zip::ZipArchive::new(fs::File::open(output).unwrap()).unwrap();
+        let mut opf = String::new();
+        zip.by_name("OEBPS/content.opf").unwrap().read_to_string(&mut opf).unwrap();
+        assert!(opf.contains("1970-01-01T00:00:00Z"));
+        let (_, rest) = opf.split_once("urn:sifr:fnv1a64:").unwrap();
+        ids.push(rest.split('<').next().unwrap().to_string());
+    }
+    assert_ne!(ids[0], ids[1]);
 }

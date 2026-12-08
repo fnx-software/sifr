@@ -3,7 +3,7 @@ use super::RichSpan;
 use unicode_bidi::{bidi_class, BidiClass};
 
 /// Unicode first-strong paragraph direction. Digits, punctuation and combining
-/// marks do not determine the base direction.
+/// marks are ignored unless Unicode assigns the character a strong bidi class.
 pub fn first_strong_direction(spans: &[RichSpan]) -> Option<bool> {
     for c in spans.iter().flat_map(|span| span.text.chars()) {
         match bidi_class(c) {

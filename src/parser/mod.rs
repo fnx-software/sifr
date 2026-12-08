@@ -111,12 +111,14 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
         Theme::default()
     };
     
-    apply_page_kv(&mut theme, &page_overrides);
+    apply_page_kv(&mut theme, &page_overrides)?;
     theme.validate()?;
     let mut monsters = HashMap::new();
+    let mut loaded_data = HashSet::new();
     for path in data_paths {
         let canonical = std::fs::canonicalize(&path)
             .map_err(|e| format!("Cannot find data file {}: {e}", path.display()))?;
+        if !loaded_data.insert(canonical.clone()) { continue; }
         let raw = std::fs::read_to_string(&canonical)
             .map_err(|e| format!("Cannot read data file {}: {e}", canonical.display()))?;
         let book: MonsterBook = toml::from_str(&raw)
@@ -159,16 +161,17 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
     })
 }
 
-fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) {
+fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) -> Result<(), String> {
     for (k, v) in pairs {
         match k.as_str() {
             "size" => theme.page_size = v.clone(),
             "font" | "font_family" => theme.font_family = Some(v.clone()),
             "dir" | "direction" => theme.dir = Some(v.clone()),
-            "margin" => { if let Ok(n) = v.parse::<f32>() { theme.margin = n; } }
-            "font_size" | "text_size" => { if let Ok(n) = v.parse::<f32>() { theme.font_size = n; } }
-            "line_height" => { if let Ok(n) = v.parse::<f32>() { theme.line_height = n; } }
-            _ => {}
+            "margin" => { theme.margin = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            "font_size" | "text_size" => { theme.font_size = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            "line_height" => { theme.line_height = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            _ => return Err(format!("Unknown page setting: {k}")),
         }
     }
+    Ok(())
 }

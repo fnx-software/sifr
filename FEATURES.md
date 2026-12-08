@@ -117,3 +117,11 @@
 - [~] نظام scripting كامل (مثل Typst) — **مرفوض فلسفياً**
 - [~] Math/LaTeX equations — **مؤجل** (يمكن عبر component خارجي)
 - [~] Forms في PDF — **مرفوض** (قيود الـ format)
+
+## Stabilization follow-ups
+
+- [x] Add MIT license file as declared in README.
+- [x] Align documented release status with Cargo 0.3.0; 0.4.0 remains in development.
+- [x] Replace fixed EPUB identifier and modification date with generated metadata and `SOURCE_DATE_EPOCH` support (pending CI).
+- [ ] Explicit publisher identifier, language metadata, and EPUBCheck conformance.
+- [ ] General declarative components and full advanced paged layout (unchanged roadmap).

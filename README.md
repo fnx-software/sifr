@@ -56,7 +56,7 @@ cargo build --release
 ```
 
 ### المتطلبات
-- Rust 1.75+
+- Rust stable (minimum supported Rust version not yet verified)
 - (اختياري) مجلد `fonts/` للخطوط المخصصة
 
 ---
@@ -263,3 +263,5 @@ MIT License — انظر `LICENSE`.
 ### Current export limitations
 
 PDF/PNG currently support the v0.3 paged block set. Advanced Markdown blocks (images, tables, code blocks, blockquotes and horizontal rules) require further paged-layout work; the CLI now fails explicitly instead of dropping those blocks. EPUB image packaging and custom plugin rendering are not implemented. Legacy Sifr `*bold*` and `_italic_` remain supported. Unicode first-strong direction is used for automatic paragraph direction; visual bidi validation is still required.
+
+EPUB uses a deterministic, non-cryptographic content fingerprint as a fallback identifier. The modification time is generated in UTC; set `SOURCE_DATE_EPOCH` to reproduce timestamps. Publisher-supplied publication identifiers and explicit language metadata remain future work.
