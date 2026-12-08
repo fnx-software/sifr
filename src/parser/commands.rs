@@ -15,7 +15,7 @@ pub fn parse_kv_block(raw: &str) -> Vec<(String, String)> {
         let sep_idx = trimmed.find(':').into_iter().chain(trimmed.find('=')).min();
         if let Some(pos) = sep_idx {
             let k = trimmed[..pos].trim().to_lowercase();
-            let v = trimmed[pos + 1..].trim().trim_matches('"').trim_matches(''').to_string();
+            let v = trimmed[pos + 1..].trim().trim_matches('"').trim_matches('\'').to_string();
             if !k.is_empty() {
                 pairs.push((k, v));
             }
@@ -26,9 +26,9 @@ pub fn parse_kv_block(raw: &str) -> Vec<(String, String)> {
 
 pub fn extract_arg(line: &str) -> String {
     if let (Some(a), Some(b)) = (line.find('('), line.rfind(')')) {
-        line[a + 1..b].trim().trim_matches('"').trim_matches(''').to_string()
+        line[a + 1..b].trim().trim_matches('"').trim_matches('\'').to_string()
     } else if let (Some(a), Some(b)) = (line.find('['), line.rfind(']')) {
-        line[a + 1..b].trim().trim_matches('"').trim_matches(''').to_string()
+        line[a + 1..b].trim().trim_matches('"').trim_matches('\'').to_string()
     } else {
         String::new()
     }

@@ -93,7 +93,7 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
 
         // Inline code: `code`
         if chars[i] == '`' {
-            if let Some(end) = (i + 1..n).position(|&c| c == '`') {
+            if let Some(end) = chars[i + 1..n].iter().position(|&c| c == '`') {
                 if end > 0 {
                     flush(&mut buf, &mut spans);
                     let inner: String = chars[i + 1..i + 1 + end].iter().collect();
@@ -169,7 +169,7 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
                 i += 1;
                 continue;
             }
-            if let Some(end) = (i + 1..n).position(|&c| c == mark) {
+            if let Some(end) = chars[i + 1..n].iter().position(|&c| c == mark) {
                 if end > 0 {
                     flush(&mut buf, &mut spans);
                     let inner: String = chars[i + 1..i + 1 + end].iter().collect();

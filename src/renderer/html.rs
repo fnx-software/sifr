@@ -11,7 +11,7 @@ impl HtmlRenderer {
     }
 }
 
-fn esc_xml(s: &str) -> String {
+pub(crate) fn esc_xml(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -47,7 +47,7 @@ fn rgb_hex(c: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
 }
 
-fn doc_is_rtl(doc: &LoadedDoc) -> bool {
+pub(crate) fn doc_is_rtl(doc: &LoadedDoc) -> bool {
     if let Some(d) = doc.theme.dir.as_deref() {
         return d.eq_ignore_ascii_case("rtl");
     }
@@ -59,7 +59,7 @@ fn doc_is_rtl(doc: &LoadedDoc) -> bool {
     })
 }
 
-fn build_theme_css(theme: &Theme, rtl: bool) -> String {
+pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
     let font = theme.font_family.as_deref().unwrap_or("sans-serif");
     let dir = if rtl { "rtl" } else { "ltr" };
     format!(
@@ -151,7 +151,7 @@ del {{
     )
 }
 
-fn blocks_to_html_body(blocks: &[Block], forced_dir: Option<&str>) -> String {
+pub(crate) fn blocks_to_html_body(blocks: &[Block], forced_dir: Option<&str>) -> String {
     let mut body = String::new();
     let mut active_list: Option<bool> = None;
     

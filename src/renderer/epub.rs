@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::Path;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
-use crate::parser::{Block, LoadedDoc, RichSpan};
+use crate::parser::{Block, LoadedDoc};
 use super::html::{build_theme_css, blocks_to_html_body, doc_is_rtl, esc_xml};
 
 pub struct EpubRenderer;
@@ -27,11 +27,11 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         match b {
             Block::Heading { level: 1, spans } if !current_blocks.is_empty() => {
                 chapters.push((current_title.clone(), std::mem::take(&mut current_blocks)));
-                current_title = crate::parser::markdown::plain_text(spans);
+                current_title = crate::parser::plain_text(spans);
                 current_blocks.push(b.clone());
             }
             Block::Heading { level: 1, spans } => {
-                current_title = crate::parser::markdown::plain_text(spans);
+                current_title = crate::parser::plain_text(spans);
                 current_blocks.push(b.clone());
             }
             Block::PageBreak if !current_blocks.is_empty() => {

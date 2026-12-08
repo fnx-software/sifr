@@ -1,7 +1,7 @@
 mod markdown;
 mod commands;
 
-pub use markdown::*;
+pub use markdown::{detect_rtl, plain_text};
 pub use commands::*;
 
 use std::collections::{HashMap, HashSet};

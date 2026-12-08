@@ -1,6 +1,5 @@
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, Weight};
 use crate::parser::{Block, LoadedDoc, RichSpan};
-use crate::theme::Theme;
 
 pub struct CircleObstacle {
     pub cx: f32,
@@ -305,7 +304,7 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Vec<Vec<Dr
                 cmds.push(DrawCmd::Circle { cx: *cx, cy: actual_cy, r: *r, color: theme.shape_color });
                 obstacles.push(CircleObstacle { cx: *cx, cy: actual_cy, r: *r, padding: *pad });
             }
-            Block::Image { path, alt, width, caption } => {
+            Block::Image { path: _, alt: _, width: _, caption: _ } =>  {
                 // TODO: Implement image rendering
                 // For now, skip
             }
