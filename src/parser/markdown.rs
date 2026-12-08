@@ -16,10 +16,16 @@ pub fn first_strong_direction(spans: &[RichSpan]) -> Option<bool> {
 }
 
 pub fn detect_rtl(spans: &[RichSpan], forced_dir: Option<&str>) -> bool {
+    resolve_direction(spans, forced_dir, false)
+}
+
+/// Auto paragraphs with no strong character inherit document direction.
+/// Preserve the public detect_rtl helper's historical LTR default.
+pub(crate) fn resolve_direction(spans: &[RichSpan], forced_dir: Option<&str>, fallback_rtl: bool) -> bool {
     match forced_dir {
         Some(d) if d.eq_ignore_ascii_case("rtl") => true,
         Some(d) if d.eq_ignore_ascii_case("ltr") => false,
-        _ => first_strong_direction(spans).unwrap_or(false),
+        _ => first_strong_direction(spans).unwrap_or(fallback_rtl),
     }
 }
 

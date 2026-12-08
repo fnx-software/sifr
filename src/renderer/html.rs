@@ -200,7 +200,7 @@ del {{
     )
 }
 
-pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>, anchor_paths: Option<&HashMap<String, String>>, interactive: bool) -> String {
+pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>, anchor_paths: Option<&HashMap<String, String>>, interactive: bool, document_rtl: bool) -> String {
     let mut body = String::new();
     let mut active_list: Option<bool> = None;
     let mut tab_group = 0usize;
@@ -219,7 +219,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                     body.push_str(if *ordered { "<ol>\n" } else { "<ul>\n" });
                     active_list = Some(*ordered);
                 }
-                let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
+                let dir_attr = if crate::parser::resolve_direction(spans, forced_dir, document_rtl) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
                 body.push_str(&format!("  <li{dir_attr}>{}</li>\n", spans_to_html(spans, anchor_paths)));
             }
             _ => {
@@ -241,12 +241,12 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                     }
                     Block::Heading { level, spans, anchor } => {
                         let tag = format!("h{}", (*level).clamp(1, 5));
-                        let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
+                        let dir_attr = if crate::parser::resolve_direction(spans, forced_dir, document_rtl) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
                         let id_attr = anchor.as_ref().map(|id| format!(" id=\"{}\"", esc_xml(id))).unwrap_or_default();
                         body.push_str(&format!("<{tag}{dir_attr}{id_attr}>{}</{tag}>\n", spans_to_html(spans, anchor_paths)));
                     }
                     Block::Paragraph(spans) => {
-                        let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
+                        let dir_attr = if crate::parser::resolve_direction(spans, forced_dir, document_rtl) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
                         body.push_str(&format!("<p{dir_attr}>{}</p>\n", spans_to_html(spans, anchor_paths)));
                     }
                     Block::Component { .. } => unreachable!("semantic validation rejects unexpanded components"),
@@ -274,8 +274,8 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                     Block::Accordion(spec) => {
                         let title = esc_xml(&spec.title);
                         let body_text = spans_to_html(&spec.spans, anchor_paths);
-                        let title_dir = if crate::parser::detect_rtl(&[RichSpan::plain(&spec.title)], forced_dir) { "rtl" } else { "ltr" };
-                        let text_dir = if crate::parser::detect_rtl(&spec.spans, forced_dir) { "rtl" } else { "ltr" };
+                        let title_dir = if crate::parser::resolve_direction(&[RichSpan::plain(&spec.title)], forced_dir, document_rtl) { "rtl" } else { "ltr" };
+                        let text_dir = if crate::parser::resolve_direction(&spec.spans, forced_dir, document_rtl) { "rtl" } else { "ltr" };
                         if interactive {
                             let open = if spec.open { " open" } else { "" };
                             body.push_str(&format!("<details class=\"sifr-accordion\"{open}><summary dir=\"{title_dir}\">{title}</summary><p dir=\"{text_dir}\">{body_text}</p></details>\n"));
@@ -302,7 +302,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         for (index, panel) in spec.panels.iter().enumerate() {
                             let label = esc_xml(&panel.title);
                             let text = spans_to_html(&panel.spans, anchor_paths);
-                            let dir = if crate::parser::detect_rtl(&panel.spans, forced_dir) { "rtl" } else { "ltr" };
+                            let dir = if crate::parser::resolve_direction(&panel.spans, forced_dir, document_rtl) { "rtl" } else { "ltr" };
                             if interactive {
                                 let checked = if index == spec.selected { " checked" } else { "" };
                                 let id = format!("{group}-{index}");
@@ -314,12 +314,14 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         body.push_str(if interactive { "</div></fieldset>\n" } else { "</section>\n" });
                     }
                     Block::BarChart(chart) => {
-                        body.push_str(&format!("<figure class=\"sifr-chart\"><figcaption>{}</figcaption><table><tbody>\n", esc_xml(&chart.title)));
+                        let chart_dir = if crate::parser::resolve_direction(&[RichSpan::plain(&chart.title)], forced_dir, document_rtl) { "rtl" } else { "ltr" };
+                        body.push_str(&format!("<figure class=\"sifr-chart\" dir=\"{chart_dir}\"><figcaption>{}</figcaption><table><tbody>\n", esc_xml(&chart.title)));
                         for row in &chart.rows {
                             let fraction = 100.0 * f64::from(row.value) / f64::from(chart.maximum());
                             let value = esc_xml(&chart.displayed_value(row.value));
                             let label = esc_xml(&row.label);
-                            body.push_str(&format!("<tr><th scope=\"row\">{label}</th><td>{value}"));
+                            let row_dir = if crate::parser::resolve_direction(&[RichSpan::plain(format!("{} — {}", row.label, chart.displayed_value(row.value)))], forced_dir, document_rtl) { "rtl" } else { "ltr" };
+                            body.push_str(&format!("<tr><th scope=\"row\" dir=\"{row_dir}\">{label}</th><td dir=\"{row_dir}\">{value}"));
                             if interactive {
                                 body.push_str(&format!("<div class=\"sifr-bar-track\" aria-hidden=\"true\"><div class=\"sifr-bar-value\" style=\"width:{fraction:.4}%\"></div></div>"));
                             }
@@ -331,7 +333,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         body.push_str(&format!("<div class=\"sifr-grid\" style=\"display:grid;grid-template-columns:repeat({},minmax(0,1fr));gap:{}pt;\">\n",
                             grid.columns, grid.gap));
                         for cell in &grid.cells {
-                            let dir = if crate::parser::detect_rtl(cell, forced_dir) { "rtl" } else { "ltr" };
+                            let dir = if crate::parser::resolve_direction(cell, forced_dir, document_rtl) { "rtl" } else { "ltr" };
                             body.push_str(&format!("<div class=\"sifr-grid-cell\" dir=\"{dir}\">{}</div>\n", spans_to_html(cell, anchor_paths)));
                         }
                         body.push_str("</div>\n");
@@ -382,14 +384,14 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                     Block::Table { headers, rows } => {
                         body.push_str("<table>\n<thead><tr>\n");
                         for h in headers {
-                            let dir = if crate::parser::detect_rtl(h, forced_dir) { "rtl" } else { "ltr" };
+                            let dir = if crate::parser::resolve_direction(h, forced_dir, document_rtl) { "rtl" } else { "ltr" };
                             body.push_str(&format!("  <th dir=\"{dir}\">{}</th>\n", spans_to_html(h, anchor_paths)));
                         }
                         body.push_str("</tr></thead>\n<tbody>\n");
                         for row in rows {
                             body.push_str("<tr>\n");
                             for cell in row {
-                                let dir = if crate::parser::detect_rtl(cell, forced_dir) { "rtl" } else { "ltr" };
+                                let dir = if crate::parser::resolve_direction(cell, forced_dir, document_rtl) { "rtl" } else { "ltr" };
                                 body.push_str(&format!("  <td dir=\"{dir}\">{}</td>\n", spans_to_html(cell, anchor_paths)));
                             }
                             body.push_str("</tr>\n");
@@ -400,7 +402,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         body.push_str("<blockquote>\n");
                         for b in inner {
                             if let Block::Paragraph(spans) = b {
-                                let dir = if crate::parser::detect_rtl(spans, forced_dir) { "rtl" } else { "ltr" };
+                                let dir = if crate::parser::resolve_direction(spans, forced_dir, document_rtl) { "rtl" } else { "ltr" };
                                 body.push_str(&format!("  <p dir=\"{dir}\">{}</p>\n", spans_to_html(spans, anchor_paths)));
                             }
                         }
@@ -439,7 +441,7 @@ pub(crate) fn render_document(doc: &LoadedDoc) -> Result<String, String> {
                 base64::engine::general_purpose::STANDARD.encode(&asset.bytes));
         }
     }
-    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.text_direction(), None, true);
+    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.text_direction(), None, true, rtl);
     doc.publication.validate()?;
     let lang = doc.publication.language(rtl);
     let mut metadata = String::new();

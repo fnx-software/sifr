@@ -168,7 +168,7 @@ impl PageFlow<'_, '_> {
         if width < 40.0 {
             return Err("Too many table columns for the page width".into());
         }
-        let rtl = detect_rtl(&headers.iter().flatten().cloned().collect::<Vec<_>>(), self.theme.text_direction());
+        let rtl = self.paragraph_rtl(&headers.iter().flatten().cloned().collect::<Vec<_>>());
         let header = self.measure_row(headers, width, true)?;
         let capacity = self.height - 2.0 * self.theme.margin;
         if header.height > capacity {
@@ -312,7 +312,7 @@ impl PageFlow<'_, '_> {
             self.commands.push(DrawCmd::Rect { x: left, y: self.y, w: width, h: bar_height, color: self.theme.card_bg });
             let bar = width * row.value as f32 / maximum;
             if bar > 0.0 {
-                let x = if self.reading_order_rtl() { right - bar } else { left };
+                let x = if style.rtl { right - bar } else { left };
                 self.commands.push(DrawCmd::Rect { x, y: self.y, w: bar, h: bar_height, color: self.theme.accent_color });
             }
             self.y += bar_height + 10.0;
@@ -382,7 +382,7 @@ impl PageFlow<'_, '_> {
         self.clear_floats();
         let title_spans = vec![RichSpan::plain(title)];
         self.heading(2, &title_spans)?;
-        let rtl = detect_rtl(&title_spans, self.theme.text_direction());
+        let rtl = self.paragraph_rtl(&title_spans);
         let number_style = LineStyle { size: self.theme.font_size, height: self.theme.line_height,
             color: self.theme.accent_color, rtl: false };
         for entry in entries {

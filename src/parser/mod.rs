@@ -21,6 +21,8 @@ pub use markdown::{
     parse_blockquote_line, parse_image_line, parse_code_fence,
 };
 
+pub(crate) use markdown::resolve_direction;
+
 pub use commands::*;
 
 use std::collections::{HashMap, HashSet};

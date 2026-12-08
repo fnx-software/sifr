@@ -12,3 +12,5 @@
 - RC: format-specific real-export check, consistent package version, cross-platform release-candidate build and checksum workflow.
 
 This candidate retains the existing declarative syntax. It is not a promise of complete Markdown, CSS, typography, PDF/X or desktop-publishing parity. See docs/release.md for remaining gates and explicit format limitations.
+
+- RC follow-up: direction inheritance for neutral text and consistent chart bar/label direction across paged and semantic exports.

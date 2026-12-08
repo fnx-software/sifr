@@ -32,3 +32,6 @@ python3 scripts/package_release.py target/release/sifr --out dist
 ## Stable publication
 
 After review, resolve or explicitly accept every blocker, decide the supported 1.0 scope, change Cargo.toml and Cargo.lock together to 1.0.0, rerun release gates on the exact commit, then tag and publish from the approved branch. The release candidate workflow deliberately does not publish automatically.
+
+
+RC follow-up: neutral text such as note numbers inherits the document's direction when paragraph_dir=auto, and chart bars grow in their label's direction. This fixes inconsistent alignment in the bilingual editable sample; it does not certify Arabic PDF extraction.

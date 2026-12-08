@@ -8,7 +8,7 @@ use std::path::Path;
 use zip::{CompressionMethod, ZipWriter};
 use zip::write::SimpleFileOptions;
 use crate::assets::{RasterAsset, read_asset};
-use crate::parser::{Block, LoadedDoc, RichSpan, detect_rtl, first_strong_direction};
+use crate::parser::{Block, LoadedDoc, RichSpan, resolve_direction, first_strong_direction};
 use super::html::{esc_xml, validate_semantic_blocks};
 use super::output::StagedOutput;
 
@@ -110,7 +110,7 @@ impl<'a> Builder<'a> {
     }
 
     fn paragraph(&mut self, spans: &[RichSpan], style: &str, anchor: Option<&str>) -> Result<String, String> {
-        let rtl = detect_rtl(spans, self.doc.theme.text_direction());
+        let rtl = resolve_direction(spans, self.doc.theme.text_direction(), self.rtl);
         let align = if rtl { "right" } else { "left" };
         let bidi = u8::from(rtl);
         let mut result = format!("<w:p><w:pPr><w:pStyle w:val=\"{style}\"/><w:bidi w:val=\"{bidi}\"/><w:jc w:val=\"{align}\"/></w:pPr>");

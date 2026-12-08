@@ -1398,3 +1398,47 @@ fn check_command_renders_selected_formats_without_publishing_files() {
     assert!(!result.status.success());
     assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);
 }
+
+
+#[test]
+fn neutral_text_inherits_document_direction_and_chart_bars_follow_labels() {
+    use std::io::Read;
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let source = f.write("direction.sifr", include_str!("../example/editable.sifr"));
+    let doc = load_document(&source, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert!(pages.iter().flatten().any(|cmd| matches!(cmd,
+        DrawCmd::RichLine { spans, rtl: true, .. } if plain_text(spans) == "[1]")));
+    let partial = pages.iter().flatten().find_map(|cmd| match cmd {
+        DrawCmd::Rect { x, w, h, color, .. } if (*h - 8.0).abs() < 0.01
+            && *color == doc.theme.accent_color && *w < doc.theme.page_dimensions().0 - 2.0 * doc.theme.margin - 1.0 => Some(*x),
+        _ => None,
+    }).expect("partial chart bar");
+    assert!((partial - doc.theme.margin).abs() < 0.01, "English bar must begin on the left");
+    for format in ["html", "epub", "docx"] {
+        let out = f.0.join(format!("direction.{format}"));
+        let result = compile(&source, format, &out);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        let text = if format == "html" { fs::read_to_string(out).unwrap() } else {
+            let mut zip = zip::ZipArchive::new(fs::File::open(out).unwrap()).unwrap();
+            let mut text = String::new();
+            for i in 0..zip.len() {
+                let mut file = zip.by_index(i).unwrap();
+                if (format == "epub" && file.name().ends_with(".xhtml")) || file.name() == "word/document.xml" {
+                    file.read_to_string(&mut text).unwrap();
+                }
+            }
+            text
+        };
+        if format != "docx" {
+            assert!(text.contains("<h5 dir=\"rtl\" id=\"sifr-note-1\">[1]</h5>"), "{format}");
+            assert!(text.contains("class=\"sifr-chart\" dir=\"ltr\""), "{format}");
+            assert!(text.contains("scope=\"row\" dir=\"ltr\">Dexterity</th>"), "{format}");
+        } else {
+            let note = text.split("</w:p>").find(|p| p.contains("Heading5") && p.contains("[1]")).unwrap();
+            assert!(note.contains("<w:bidi w:val=\"1\"/>"));
+        }
+    }
+}

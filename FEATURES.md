@@ -246,3 +246,5 @@ See docs/release.md for explicit stable release gates. No stable version/tag has
 - [x] ef302b6: 85 Rust tests, HTML/PDF preview integration and six EPUBCheck fixtures passed on Linux.
 - [x] 049fa21: 87 Rust tests pass, including DOCX editable content, embedded images and failure preservation. Independent Word rendering pending.
 - [~] Native CSS/radio tab groups with complete static fallbacks, no author runtime; CI pending.
+
+- [~] RC RTL correction: neutral paragraphs inherit document direction; chart bars follow label direction; regression across paged/HTML/EPUB/DOCX (CI pending).

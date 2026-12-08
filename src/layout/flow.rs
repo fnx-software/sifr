@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use cosmic_text::FontSystem;
-use crate::parser::{detect_rtl, resolve_spans, validate_references, Block, LoadedDoc, Monster, RichSpan};
+use crate::parser::{detect_rtl, resolve_direction, resolve_spans, validate_references, Block, LoadedDoc, Monster, RichSpan};
 use crate::theme::{PageNumberAlign, Theme};
 use super::{CircleObstacle, DrawCmd};
 use super::obstacles::Obstacle;
@@ -192,11 +192,15 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         Ok(())
     }
 
+    pub(super) fn paragraph_rtl(&self, spans: &[RichSpan]) -> bool {
+        resolve_direction(spans, self.theme.text_direction(), self.column_rtl)
+    }
+
     pub(super) fn line_style(&self, spans: &[RichSpan]) -> LineStyle {
         LineStyle {
             size: self.theme.font_size, height: self.theme.line_height,
             color: self.theme.text_color,
-            rtl: detect_rtl(spans, self.theme.text_direction()),
+            rtl: self.paragraph_rtl(spans),
         }
     }
 
@@ -299,7 +303,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             _ => (0.5, 1.0, theme.accent_color),
         };
         let style = LineStyle { size: theme.font_size + size_delta, height: theme.line_height + height_delta,
-            color, rtl: detect_rtl(spans, theme.text_direction()) };
+            color, rtl: self.paragraph_rtl(spans) };
         self.ensure_room(style.height + 14.0)?;
         let bold: Vec<_> = spans.iter().map(|span| RichSpan { bold: true, ..span.clone() }).collect();
         let first_page = self.wrap(&bold, style, 0.0, 0.0, if level == 1 { 4.0 } else { 6.0 }, None)?;
@@ -393,7 +397,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         for (text, bold, italic, size, color) in fields {
             let spans = [RichSpan { bold, italic, ..RichSpan::plain(text) }];
             let style = LineStyle { size, height: theme.line_height.max(size + 2.0),
-                color, rtl: detect_rtl(&spans, theme.text_direction()) };
+                color, rtl: self.paragraph_rtl(&spans) };
             let tokens = spans_to_tokens(&spans);
             let mut i = 0;
             let mut hint = INITIAL_HINT;
