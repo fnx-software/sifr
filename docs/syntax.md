@@ -48,3 +48,8 @@ The supported language is a Markdown subset, not a CommonMark implementation. In
 
 - `@accordion[title=Details,text=**Content**,open=true]`: native disclosure in HTML; expanded in all other formats. `open` defaults to false.
 - `@chart[title=Attributes,unit=points]`: start a chart; append 1–64 `@bar[label=Strength,value=27]` lines and `@endchart`. Values are integers 0–1,000,000,000. Bars scale relative to the largest value and start at zero; EPUB receives the table of values. Settings are single-line comma-separated pairs. Title and bar labels are literal text, accordion content accepts inline Markdown. No arbitrary scripts, nesting, negative values or other chart types yet.
+
+
+## Endnotes and subject index
+
+References `[^id]` are supported in ordinary paragraph and list text; code is literal. Define each note exactly once with `[^id]: text` on a single line. Unused definitions, missing/duplicate IDs, nested references, and repeated `@notes` are errors. Note sections lower to a chapter heading, numbered headings, and paragraphs. `@notes[title=Notes]` optionally sets its location/title. `@index[title=Index]` starts a manually curated heading-target index, `@index-entry[term=...,anchor=...]` adds a target, and `@endindex` closes it. Index links target explicit heading IDs. Page numbers are available in fixed layout only. These are bounded book features, not automatic term discovery or per-page footnotes.

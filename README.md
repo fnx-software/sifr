@@ -523,3 +523,8 @@ Open the announced `http://127.0.0.1:8787/` address. It polls dependencies, repl
 ### Output safety
 
 All renderers stage output in exclusively created files beside the destination, then rename after successful rendering. Source dependencies, symbolic links, and Unix hard-link aliases are rejected, including derived multipage PNG names. All PNG pages are rendered before publishing any; final renames are per-file, not a group transaction. Obsolete page files from previous exports are not deleted automatically. Compile only trusted local source documents: includes and asset paths intentionally access the local filesystem.
+
+
+### Book apparatus
+
+Use `Text[^source]` and a one-line definition `[^source]: **Source information**`. Notes are numbered by first reference, not definition order, and all references link to the same note. By default, the endnotes section is appended; `@notes[title=Notes and sources]` places it explicitly. These are **endnotes**, not page-bottom footnotes. Subject indexes use `@index[title=Index]`, one or more `@index-entry[term=Dragon,anchor=chapter]` lines, and `@endindex`. Targets are explicit heading IDs, sorted by case-insensitive Unicode code point order (not locale-specific collation). PDF/PNG resolve actual page numbers; HTML/EPUB link to heading IDs across chapters. See `example/book-apparatus.sifr`.

@@ -19,7 +19,7 @@ pub(super) fn parse_toc(pairs: Vec<(String, String)>) -> Result<Block, String> {
 }
 
 pub(crate) fn has_toc(blocks: &[Block]) -> bool {
-    blocks.iter().any(|block| matches!(block, Block::Toc { .. }))
+    blocks.iter().any(|block| matches!(block, Block::Toc { .. } | Block::Index { .. }))
 }
 
 pub(super) fn populate_toc(blocks: &mut [Block]) {

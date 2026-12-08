@@ -1,0 +1,27 @@
+@page[dir=auto,paragraph_dir=auto,page_numbers=true]
+
+@toc[title=Contents]
+
+@pagebreak
+
+# The archive {#archive}
+
+A carefully preserved manuscript[^history]. Another reference[^history].
+
+# المكتبة {#library}
+
+تحتفظ المكتبة بالمخطوطات[^arabic].
+
+[^arabic]: معلومات إضافية حول المكتبة.
+[^history]: A source note with **formatted** text.
+
+@pagebreak
+
+@notes[title=Notes and sources]
+
+@pagebreak
+
+@index[title=Subject index]
+@index-entry[term=Manuscripts,anchor=archive]
+@index-entry[term=Library,anchor=library]
+@endindex

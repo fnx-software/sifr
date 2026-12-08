@@ -75,6 +75,33 @@ pub fn parse_sifr_recursive(
         if line.is_empty() { flush_para(&mut para_buf, blocks); i += 1; continue; }
         if line.starts_with("//") { i += 1; continue; }
         
+        if let Some(block) = super::book::parse_note_definition(line)? {
+            flush_para(&mut para_buf, blocks);
+            blocks.push(block);
+            i += 1;
+            continue;
+        }
+        if line == "@notes" || line.starts_with("@notes[") {
+            flush_para(&mut para_buf, blocks);
+            let raw = if line == "@notes" { "" } else {
+                line.strip_prefix("@notes[").and_then(|s| s.strip_suffix(']')).ok_or("Invalid notes settings")?
+            };
+            blocks.push(super::book::parse_notes(raw)?);
+            i += 1;
+            continue;
+        }
+        if line == "@index" || line.starts_with("@index[") {
+            flush_para(&mut para_buf, blocks);
+            let raw = if line == "@index" { "" } else {
+                line.strip_prefix("@index[").and_then(|s| s.strip_suffix(']')).ok_or("Invalid index settings")?
+            };
+            blocks.push(super::book::parse_index(raw, &lines, &mut i)?);
+            i += 1;
+            continue;
+        }
+        if line.starts_with("@index-entry[") || line == "@endindex" {
+            return Err("Index entry/end outside @index".into());
+        }
         if line.starts_with("@component[") {
             flush_para(&mut para_buf, blocks);
             blocks.push(super::components::parse_invocation(line)?);

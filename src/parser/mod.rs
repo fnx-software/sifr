@@ -10,6 +10,7 @@ pub use interactive::{AccordionSpec, BarChart, BarDatum};
 pub use layout_directives::{FloatShape, FloatSide, FloatSpec, GridSpec, PlaceSpec, SideNoteSpec};
 mod references;
 mod toc;
+mod book;
 pub(crate) use toc::has_toc;
 pub(crate) use references::{resolve_spans, validate_references};
 
@@ -82,6 +83,9 @@ pub struct TocEntry {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
+    NoteDefinition { id: String, spans: Vec<RichSpan> },
+    NotesPlaceholder { title: String },
+    Index { title: String, entries: Vec<TocEntry> },
     Accordion(AccordionSpec),
     BarChart(BarChart),
     Component { name: String, params: HashMap<String, String> },
@@ -202,6 +206,7 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
         }
         watched_files.push(canonical);
     }
+    book::expand_notes(&mut blocks)?;
     for block in &mut blocks {
         if let Block::Component { name, params } = block {
             let definition = components.get(name).ok_or_else(|| format!("Unknown component: {name}"))?;
