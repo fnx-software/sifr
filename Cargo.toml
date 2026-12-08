@@ -1,7 +1,11 @@
 [package]
 name = "sifr"
-version = "0.3.0"
+version = "1.0.0-rc.1"
 edition = "2021"
+license = "MIT"
+description = "Declarative document and publishing engine with RTL-aware layout"
+repository = "https://github.com/fnx-software/sifr"
+readme = "README.md"
 
 [dependencies]
 base64 = "0.22.1"

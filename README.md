@@ -1,8 +1,10 @@
 # Sifr — Markdown Plus مع فصل البيانات والأشكال
 
-> محرك تنضيد كتب مبني على Rust — يصدر PDF / HTML / EPUB / PNG من مصدر واحد.
+> محرك تنضيد كتب مبني على Rust — يصدر PDF / HTML / EPUB / PNG / DOCX من مصدر واحد.
 
-![Status](https://img.shields.io/badge/status-alpha-orange)
+![Status](https://img.shields.io/badge/status-1.0.0--rc.1-orange)
+
+**Release candidate, not a stable release.** See [release gates and known limits](docs/release.md).
 ![Rust](https://img.shields.io/badge/rust-2021-ed1e56)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -40,7 +42,7 @@
 | RTL-first | ⚠️ محدود | ✅ ممتاز |
 | EPUB | ❌ | ✅ |
 | D&D Stat Blocks | ❌ | ✅ مدمج |
-| Interactive HTML | ❌ | 🔵 قريباً |
+| Interactive HTML | varies | ✅ native disclosures, tabs, charts |
 | Academic math | ✅ | 🔵 مخطط |
 
 ---
@@ -541,3 +543,8 @@ Use `Text[^source]` and a one-line definition `[^source]: **Source information**
 
 
 `@tabs[title=Languages,selected=2]` starts a group of 2–8 `@tab[label=English,text=Content]` panels terminated by `@endtabs`. HTML uses native keyboard-operable radio controls styled as tabs, without JavaScript. PDF/PNG/EPUB/DOCX render every panel in order. See `example/tabs.sifr`.
+
+
+### Release candidate
+
+The branch `release/v1.0-rc` uses version `1.0.0-rc.1`. `sifr check example/editable.sifr -f docx` performs a real export in an exclusive disposable directory and publishes nothing to the project. `sifr preview example/book-apparatus.sifr -f pdf` serves the fixed-layout preview. See [CHANGELOG](CHANGELOG.md), [release gates](docs/release.md), and [DOCX format limits](docs/docx.md). Stable publishing and registry release are deliberately manual after validation.

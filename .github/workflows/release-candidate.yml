@@ -1,0 +1,69 @@
+name: Release candidate
+on:
+  push:
+    branches:
+      - release/v1.0-rc
+  pull_request:
+    paths:
+      - '.github/workflows/release-candidate.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/package_release.py'
+      - 'scripts/test_package_release.py'
+      - 'scripts/release-files.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  platform:
+    if: github.head_ref == 'release/v1.0-rc' || github.ref_name == 'release/v1.0-rc'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            binary: target/release/sifr
+          - os: macos-latest
+            binary: target/release/sifr
+          - os: windows-latest
+            binary: target/release/sifr.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux test fonts
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-core
+      - name: Rust checks
+        run: |
+          cargo check --locked --all-targets
+          cargo test --locked --all-targets
+          cargo build --locked --release
+      - name: Exercise real local HTML and PDF preview
+        run: python3 scripts/verify_preview.py "${{ matrix.binary }}"
+        shell: bash
+      - name: Verify candidate version and real export
+        run: |
+          "${{ matrix.binary }}" --version
+          "${{ matrix.binary }}" check example/editable.sifr -f docx
+          "${{ matrix.binary }}" check example/book-apparatus.sifr -f pdf
+        shell: bash
+      - name: Verify source package
+        if: runner.os == 'Linux'
+        run: cargo package --locked
+      - name: Check deterministic release archive
+        run: python3 -m unittest discover -s scripts -p test_package_release.py
+      - name: Package candidate
+        run: python3 scripts/package_release.py "${{ matrix.binary }}" --out dist
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sifr-1.0.0-rc.1-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error

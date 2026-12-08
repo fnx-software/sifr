@@ -1380,3 +1380,83 @@ fn tab_sets_have_unique_native_controls_and_static_fallbacks() {
     let invalid = f.write("invalid.sifr", "@tabs[title=Invalid,selected=3]\n@tab[label=A,text=Alpha]\n@tab[label=B,text=Beta]\n@endtabs\n");
     assert!(load_document(&invalid, &PluginRegistry::new()).is_err());
 }
+
+
+#[test]
+fn check_command_renders_selected_formats_without_publishing_files() {
+    let f = Fixture::new();
+    let source = f.write("check.sifr", "# Verification\nمرحبا بالعالم.\n");
+    for format in ["pdf","png","html","epub","docx"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_sifr")).arg("check").arg(&source)
+            .args(["-f", format]).output().unwrap();
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+    }
+    assert_eq!(fs::read_dir(&f.0).unwrap().count(), 1);
+    let bad = f.write("bad.sifr", "# Missing\n@include(missing.sifr)\n");
+    let result = Command::new(env!("CARGO_BIN_EXE_sifr")).arg("check").arg(bad)
+        .args(["-f","pdf"]).output().unwrap();
+    assert!(!result.status.success());
+    assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);
+}
+
+
+#[test]
+fn neutral_text_inherits_document_direction_and_chart_bars_follow_labels() {
+    use std::io::Read;
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let source = f.write("direction.sifr", include_str!("../example/editable.sifr"));
+    let doc = load_document(&source, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert!(pages.iter().flatten().any(|cmd| matches!(cmd,
+        DrawCmd::RichLine { spans, rtl: true, .. } if plain_text(spans) == "[1]")));
+    let partial = pages.iter().flatten().find_map(|cmd| match cmd {
+        DrawCmd::Rect { x, w, h, color, .. } if (*h - 8.0).abs() < 0.01
+            && *color == doc.theme.accent_color && *w < doc.theme.page_dimensions().0 - 2.0 * doc.theme.margin - 1.0 => Some(*x),
+        _ => None,
+    }).expect("partial chart bar");
+    assert!((partial - doc.theme.margin).abs() < 0.01, "English bar must begin on the left");
+    for format in ["html", "epub", "docx"] {
+        let out = f.0.join(format!("direction.{format}"));
+        let result = compile(&source, format, &out);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        let text = if format == "html" { fs::read_to_string(out).unwrap() } else {
+            let mut zip = zip::ZipArchive::new(fs::File::open(out).unwrap()).unwrap();
+            let mut text = String::new();
+            for i in 0..zip.len() {
+                let mut file = zip.by_index(i).unwrap();
+                if (format == "epub" && file.name().ends_with(".xhtml")) || file.name() == "word/document.xml" {
+                    file.read_to_string(&mut text).unwrap();
+                }
+            }
+            text
+        };
+        if format != "docx" {
+            assert!(text.contains("<h5 dir=\"rtl\" id=\"sifr-note-1\">[1]</h5>"), "{format}");
+            assert!(text.contains("class=\"sifr-chart\" dir=\"ltr\""), "{format}");
+            assert!(text.contains("scope=\"row\" dir=\"ltr\">Dexterity</th>"), "{format}");
+        } else {
+            let note = text.split("</w:p>").find(|p| p.contains("Heading5") && p.contains("[1]")).unwrap();
+            assert!(note.contains("<w:bidi w:val=\"1\"/>"));
+        }
+    }
+}
+
+
+#[test]
+fn docx_uses_logical_start_and_independent_table_direction() {
+    use std::io::Read;
+    let f = Fixture::new();
+    let source = f.write("alignment.sifr", include_str!("../example/editable.sifr"));
+    let output = f.0.join("alignment.docx");
+    let result = compile(&source, "docx", &output);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let mut zip = zip::ZipArchive::new(fs::File::open(output).unwrap()).unwrap();
+    let mut xml = String::new();
+    zip.by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap();
+    assert!(xml.contains("<w:bidi w:val=\"1\"/><w:jc w:val=\"start\"/>"));
+    assert!(xml.contains("<w:bidi w:val=\"0\"/><w:jc w:val=\"start\"/>"));
+    assert_eq!(xml.matches("<w:bidiVisual/>").count(), 1);
+    assert_eq!(xml.matches("<w:bidiVisual w:val=\"0\"/>").count(), 1);
+}
