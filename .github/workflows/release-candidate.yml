@@ -11,6 +11,8 @@ on:
       - 'src/**'
       - 'tests/**'
       - 'scripts/package_release.py'
+      - 'scripts/test_package_release.py'
+      - 'scripts/release-files.txt'
   workflow_dispatch:
 permissions:
   contents: read
@@ -55,6 +57,8 @@ jobs:
       - name: Verify source package
         if: runner.os == 'Linux'
         run: cargo package --locked
+      - name: Check deterministic release archive
+        run: python3 -m unittest discover -s scripts -p test_package_release.py
       - name: Package candidate
         run: python3 scripts/package_release.py "${{ matrix.binary }}" --out dist
         shell: bash

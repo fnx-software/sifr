@@ -248,3 +248,5 @@ See docs/release.md for explicit stable release gates. No stable version/tag has
 - [~] Native CSS/radio tab groups with complete static fallbacks, no author runtime; CI pending.
 
 - [~] RC RTL correction: neutral paragraphs inherit document direction; chart bars follow label direction; regression across paged/HTML/EPUB/DOCX (CI pending).
+
+- [~] Reproducible release archives for identical inputs, excluding generated example artifacts; stdlib ZIP/tar regression pending.
