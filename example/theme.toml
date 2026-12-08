@@ -1,0 +1,7 @@
+font_family = "Amiri"
+page_bg      = [250, 243, 224]
+text_color   = [35, 28, 24]
+accent_color = [146, 38, 16]
+margin       = 42.0
+font_size    = 15.0
+line_height  = 24.0

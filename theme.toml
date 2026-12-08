@@ -1,0 +1,10 @@
+# طبقة الشكل فقط (يمكن تعديلها بالماوس من واجهة Flutter لاحقاً)
+font_family = "Arial"
+page_bg      = [250, 243, 224]   # لون ورق قديم (Parchment)
+text_color   = [35, 28, 24]
+accent_color = [146, 38, 16]     # أحمر D&D الكلاسيكي
+card_bg      = [245, 232, 200]
+shape_color  = [180, 75, 45]     # لون الشكل الهندسي الملتف حوله النص
+margin       = 42.0
+font_size    = 15.0
+line_height  = 24.0

@@ -1,0 +1,261 @@
+# Sifr — Markdown Plus مع فصل البيانات والأشكال
+
+> محرك تنضيد كتب مبني على Rust — يصدر PDF / HTML / EPUB / PNG من مصدر واحد.
+
+![Status](https://img.shields.io/badge/status-alpha-orange)
+![Rust](https://img.shields.io/badge/rust-2021-ed1e56)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
+---
+
+## 🎯 الفلسفة
+
+**Typst** يحوّل كل وثيقة إلى برنامج. **Sifr** يختار مساراً مختلفاً:
+
+```
+┌─────────────────┐   ┌─────────────────┐   ┌─────────────────┐
+│   Data (TOML)   │   │  Theme (TOML)   │   │ Content (.sifr) │
+│   monsters.toml │ + │   theme.toml    │ + │   book.sifr     │
+└────────┬────────┘   └────────┬────────┘   └────────┬────────┘
+         │                     │                     │
+         └─────────────────────┴─────────────────────┘
+                               │
+                               ▼
+                    ┌─────────────────────┐
+                    │   Sifr Engine       │
+                    │   (Rust + cosmic-   │
+                    │    text + krilla)   │
+                    └──────────┬──────────┘
+                               │
+            ┌──────────────────┼──────────────────┐
+            ▼                  ▼                  ▼
+         📄 PDF            🌐 HTML            📚 EPUB
+```
+
+### لماذا Sifr؟
+
+| الميزة | Typst | Sifr |
+|--------|-------|------|
+| فصل Data/Style | ⚠️ جزئي | ✅ كامل |
+| RTL-first | ⚠️ محدود | ✅ ممتاز |
+| EPUB | ❌ | ✅ |
+| D&D Stat Blocks | ❌ | ✅ مدمج |
+| Interactive HTML | ❌ | 🔵 قريباً |
+| Academic math | ✅ | 🔵 مخطط |
+
+---
+
+## 🚀 التثبيت
+
+### من المصدر
+```bash
+git clone https://github.com/yourname/sifr
+cd sifr
+cargo build --release
+# executable في target/release/sifr
+```
+
+### المتطلبات
+- Rust 1.75+
+- (اختياري) مجلد `fonts/` للخطوط المخصصة
+
+---
+
+## 📝 الاستخدام السريع
+
+### 1. أنشئ ملف `book.sifr`:
+```markdown
+# رحلتي في المكتبة القديمة
+
+@theme(theme.toml)
+@data(monsters.toml)
+
+في أعماق المكتبة القديمة، حيث تتراكم المخطوطات...
+
+## التنين الأحمر
+
+@StatBlock(id="red_dragon")
+
+*انظر صفحة \ref{dragon-details}*
+```
+
+### 2. ملف `theme.toml`:
+```toml
+font_family = "Amiri"
+page_bg      = [250, 243, 224]
+text_color   = [35, 28, 24]
+accent_color = [146, 38, 16]
+margin       = 42.0
+font_size    = 15.0
+line_height  = 24.0
+```
+
+### 3. ملف `monsters.toml`:
+```toml
+[monsters.red_dragon]
+name = "التنين الأحمر البالغ"
+kind = "تنين ضخم — فوضوي شرير"
+ac = 19
+hp = 256
+stats = "STR 27 | DEX 10 | CON 25"
+action = "أنفاس النار: مخروط 60 قدماً..."
+```
+
+### 4. البناء:
+```bash
+# PDF
+sifr compile book.sifr -f pdf
+
+# HTML
+sifr compile book.sifr -f html
+
+# EPUB
+sifr compile book.sifr -f epub
+
+# PNG (للمعاينة)
+sifr compile book.sifr -f png
+
+# Watch mode
+sifr watch book.sifr -f pdf
+```
+
+---
+
+## 📚 صيغة Sifr
+
+### Markdown المدعوم
+
+```markdown
+# عنوان رئيسي
+## عنوان فرعي
+
+نص عادي مع *emphasis* و _italic_ و **bold**.
+
+- قائمة غير مرقمة
+- عنصر آخر
+
+1. قائمة مرقمة
+2. عنصر آخر
+
+// هذا تعليق لا يظهر
+
+@pagebreak
+```
+
+### أوامر Sifr
+
+```markdown
+@theme(path/to/theme.toml)
+@data(path/to/data.toml)
+@include(path/to/chapter.sifr)
+
+@page[
+  size = a5
+  margin = 50
+  font_size = 14
+]
+
+@circle(cx=155, cy=200, r=90, pad=14)
+
+@StatBlock(id="red_dragon")
+
+@lorem(100, ar)
+```
+
+### (قريباً في v0.4)
+```markdown
+![وصف الصورة](images/dragon.png)
+
+[رابط خارجي](https://example.com)
+
+`inline code`
+
+```rust
+fn main() {
+    println!("Hello Sifr!");
+}
+```
+
+| Header 1 | Header 2 |
+|----------|----------|
+| Cell 1   | Cell 2   |
+
+> اقتباس جميل
+
+---
+```
+
+---
+
+## 🏗️ البنية المعمارية
+
+```
+sifr/
+├── main.rs              # المحرك الرئيسي
+├── Cargo.toml
+├── theme.toml           # ثيم افتراضي
+├── monsters.toml        # بيانات D&D
+├── book.sifr            # مثال كتاب
+├── fonts/               # خطوط مخصصة (اختياري)
+├── docs/
+│   ├── syntax.md        # مرجع الصيغة
+│   ├── theme.md         # مرجع الثيم
+│   └── components.md    # دليل المكونات
+└── FEATURES.md          # تتبع الميزات
+```
+
+---
+
+## 🎨 الثيم
+
+كل متغيرات `theme.toml`:
+
+| المفتاح | النوع | الوصف |
+|---------|-------|-------|
+| `font_family` | string | اسم الخط |
+| `page_size` | string | `a4`, `a5`, `b5`, `letter` |
+| `dir` | string? | `rtl`, `ltr`, أو `null` للتلقائي |
+| `page_bg` | `[u8;3]` | لون خلفية الصفحة |
+| `text_color` | `[u8;3]` | لون النص |
+| `accent_color` | `[u8;3]` | اللون المميز (العناوين) |
+| `card_bg` | `[u8;3]` | خلفية البطاقات (Stat Blocks) |
+| `shape_color` | `[u8;3]` | لون الأشكال الهندسية |
+| `margin` | f32 | الهوامش (نقاط) |
+| `font_size` | f32 | حجم الخط الأساسي |
+| `line_height` | f32 | ارتفاع السطر |
+
+---
+
+## 🛠️ التطوير
+
+```bash
+cargo build           # بناء
+cargo run -- compile book.sifr -f pdf
+cargo test            # اختبارات
+cargo clippy          # lint
+```
+
+---
+
+## 🗺️ خارطة الطريق
+
+انظر [`FEATURES.md`](./FEATURES.md) للتفاصيل الكاملة.
+
+**v0.4 (الحالي)**: Markdown كامل + توثيق
+**v0.5**: Components system + Layout engine
+**v0.6**: Interactive HTML + GUI
+
+---
+
+## 📄 الترخيص
+
+MIT License — انظر `LICENSE`.
+
+---
+
+## 🙏 شكر
+
+- [cosmic-text](https://github.com/pop-os/cosmic-text) — تنضيد النصوص
+- [krilla](https://github.com/Lauriatus/krilla) — توليد PDF
+- [tiny-skia](https://github.com/linebender/tiny-skia) — rasterization
+- [Typst](https://typst.app) — الإلهام (ولكن بمسار مختلف)

@@ -1,0 +1,285 @@
+use super::RichSpan;
+
+pub fn is_arabic_char(c: char) -> bool {
+    matches!(c as u32, 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF)
+}
+
+pub fn detect_rtl(spans: &[RichSpan], forced_dir: Option<&str>) -> bool {
+    match forced_dir.map(|s| s.to_lowercase()).as_deref() {
+        Some("rtl") => return true,
+        Some("ltr") => return false,
+        _ => {}
+    }
+    for sp in spans {
+        for c in sp.text.chars() {
+            if is_arabic_char(c) {
+                return true;
+            }
+            if c.is_ascii_alphabetic() {
+                return false;
+            }
+        }
+    }
+    false
+}
+
+pub fn plain_text(spans: &[RichSpan]) -> String {
+    let mut s = String::new();
+    for sp in spans {
+        s.push_str(&sp.text);
+    }
+    s
+}
+
+/// Parse inline formatting: *bold*, _italic_, ~~strike~~, `code`, [text](url)
+pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
+    let mut spans: Vec<RichSpan> = Vec::new();
+    let mut buf = String::new();
+    let chars: Vec<char> = input.chars().collect();
+    let n = chars.len();
+    let mut i = 0;
+
+    let flush = |buf: &mut String, out: &mut Vec<RichSpan>| {
+        if !buf.is_empty() {
+            out.push(RichSpan::plain(std::mem::take(buf)));
+        }
+    };
+
+    while i < n {
+        // Link: [text](url)
+        if chars[i] == '[' && i + 1 < n {
+            if let Some(close_bracket) = chars[i + 1..].iter().position(|&c| c == ']') {
+                let cb = i + 1 + close_bracket;
+                if cb + 1 < n && chars[cb + 1] == '(' {
+                    if let Some(close_paren) = chars[cb + 2..].iter().position(|&c| c == ')') {
+                        let cp = cb + 2 + close_paren;
+                        let text: String = chars[i + 1..cb].iter().collect();
+                        let url: String = chars[cb + 2..cp].iter().collect();
+                        flush(&mut buf, &mut spans);
+                        spans.push(RichSpan {
+                            text,
+                            bold: false,
+                            italic: false,
+                            strikethrough: false,
+                            code: false,
+                            link: Some(url),
+                        });
+                        i = cp + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        // Strikethrough: ~~text~~
+        if i + 1 < n && chars[i] == '~' && chars[i + 1] == '~' {
+            if let Some(end) = (i + 2..n.saturating_sub(1)).find(|&j| chars[j] == '~' && chars[j + 1] == '~') {
+                if end > i + 2 {
+                    flush(&mut buf, &mut spans);
+                    let inner: String = chars[i + 2..end].iter().collect();
+                    spans.push(RichSpan {
+                        text: inner,
+                        bold: false,
+                        italic: false,
+                        strikethrough: true,
+                        code: false,
+                        link: None,
+                    });
+                    i = end + 2;
+                    continue;
+                }
+            }
+        }
+
+        // Inline code: `code`
+        if chars[i] == '`' {
+            if let Some(end) = (i + 1..n).position(|&c| c == '`') {
+                if end > 0 {
+                    flush(&mut buf, &mut spans);
+                    let inner: String = chars[i + 1..i + 1 + end].iter().collect();
+                    spans.push(RichSpan {
+                        text: inner,
+                        bold: false,
+                        italic: false,
+                        strikethrough: false,
+                        code: true,
+                        link: None,
+                    });
+                    i = i + 1 + end + 1;
+                    continue;
+                }
+            }
+        }
+
+        // Bold+Italic: ***text*** or ___text___
+        if i + 2 < n
+            && ((chars[i] == '*' && chars[i + 1] == '*' && chars[i + 2] == '*')
+                || (chars[i] == '_' && chars[i + 1] == '_' && chars[i + 2] == '_'))
+        {
+            let mark = chars[i];
+            if let Some(end) = (i + 3..n.saturating_sub(2)).find(|&j| {
+                chars[j] == mark && chars[j + 1] == mark && chars[j + 2] == mark
+            }) {
+                if end > i + 3 {
+                    flush(&mut buf, &mut spans);
+                    let inner: String = chars[i + 3..end].iter().collect();
+                    spans.push(RichSpan {
+                        text: inner,
+                        bold: true,
+                        italic: true,
+                        strikethrough: false,
+                        code: false,
+                        link: None,
+                    });
+                    i = end + 3;
+                    continue;
+                }
+            }
+        }
+
+        // Bold: **text** or __text__
+        if i + 1 < n
+            && ((chars[i] == '*' && chars[i + 1] == '*')
+                || (chars[i] == '_' && chars[i + 1] == '_'))
+        {
+            let mark = chars[i];
+            if let Some(end) = (i + 2..n.saturating_sub(1)).find(|&j| chars[j] == mark && chars[j + 1] == mark) {
+                if end > i + 2 {
+                    flush(&mut buf, &mut spans);
+                    let inner: String = chars[i + 2..end].iter().collect();
+                    spans.push(RichSpan {
+                        text: inner,
+                        bold: true,
+                        italic: false,
+                        strikethrough: false,
+                        code: false,
+                        link: None,
+                    });
+                    i = end + 2;
+                    continue;
+                }
+            }
+        }
+
+        // Italic: *text* or _text_
+        if (chars[i] == '*' || chars[i] == '_') && i + 1 < n && !chars[i + 1].is_whitespace() {
+            let mark = chars[i];
+            if mark == '_' && i > 0 && !chars[i - 1].is_whitespace() && !matches!(chars[i - 1], '(' | '[' | '"' | '،') {
+                buf.push(chars[i]);
+                i += 1;
+                continue;
+            }
+            if let Some(end) = (i + 1..n).position(|&c| c == mark) {
+                if end > 0 {
+                    flush(&mut buf, &mut spans);
+                    let inner: String = chars[i + 1..i + 1 + end].iter().collect();
+                    spans.push(RichSpan {
+                        text: inner,
+                        bold: false,
+                        italic: true,
+                        strikethrough: false,
+                        code: false,
+                        link: None,
+                    });
+                    i = i + 1 + end + 1;
+                    continue;
+                }
+            }
+        }
+
+        buf.push(chars[i]);
+        i += 1;
+    }
+    flush(&mut buf, &mut spans);
+    if spans.is_empty() {
+        spans.push(RichSpan::plain(""));
+    }
+    spans
+}
+
+pub fn parse_heading(line: &str) -> Option<(u8, &str)> {
+    let hashes = line.bytes().take_while(|&b| b == b'#').count();
+    if (1..=5).contains(&hashes) && line.as_bytes().get(hashes) == Some(&b' ') {
+        Some((hashes as u8, line[hashes + 1..].trim()))
+    } else {
+        None
+    }
+}
+
+pub fn parse_ordered_list_item(line: &str) -> Option<(usize, &str)> {
+    let dot_pos = line.find(". ")?;
+    if dot_pos == 0 {
+        return None;
+    }
+    let num_part = &line[..dot_pos];
+    if !num_part.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let num = num_part.parse::<usize>().ok()?;
+    Some((num, line[dot_pos + 2..].trim()))
+}
+
+pub fn parse_table_row(line: &str) -> Option<Vec<Vec<RichSpan>>> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('|') || !trimmed.ends_with('|') {
+        return None;
+    }
+    let inner = &trimmed[1..trimmed.len() - 1];
+    let cells: Vec<Vec<RichSpan>> = inner
+        .split('|')
+        .map(|c| parse_inline_spans(c.trim()))
+        .collect();
+    if cells.is_empty() {
+        None
+    } else {
+        Some(cells)
+    }
+}
+
+pub fn is_table_separator(line: &str) -> bool {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('|') {
+        return false;
+    }
+    trimmed[1..trimmed.len() - 1]
+        .split('|')
+        .all(|c| {
+            let t = c.trim();
+            !t.is_empty() && t.chars().all(|ch| ch == '-' || ch == ':' || ch.is_whitespace())
+        })
+}
+
+pub fn parse_blockquote_line(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start();
+    trimmed.strip_prefix("> ").or_else(|| trimmed.strip_prefix('>')).map(|s| s.trim())
+}
+
+pub fn parse_image_line(line: &str) -> Option<(String, String, Option<f32>)> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with("![") {
+        return None;
+    }
+    let close_bracket = trimmed.find(']')?;
+    if trimmed.get(close_bracket + 1..close_bracket + 2) != Some("(") {
+        return None;
+    }
+    let close_paren = trimmed[close_bracket + 2..].find(')')? + close_bracket + 2;
+    let alt = trimmed[2..close_bracket].to_string();
+    let inner = &trimmed[close_bracket + 2..close_paren];
+    let (path, width) = if let Some(q) = inner.rfind('"') {
+        let p = inner[..q].trim().to_string();
+        let w = inner[q + 1..].trim().trim_matches('"').parse::<f32>().ok();
+        (p, w)
+    } else {
+        (inner.trim().to_string(), None)
+    };
+    Some((path, alt, width))
+}
+
+pub fn parse_code_fence(line: &str) -> Option<&str> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with("```") {
+        return None;
+    }
+    Some(trimmed[3..].trim())
+}

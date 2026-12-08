@@ -1,0 +1,111 @@
+# Sifr — Feature Tracking
+
+> آخر تحديث: 2026-12-08 | الإصدار الحالي: 0.4.0-dev
+
+## 🟢 تم إنجازه (v0.3)
+
+### البنية الأساسية
+- [x] CLI: `compile` و `watch`
+- [x] دعم 4 صيغ إخراج: PDF / HTML / EPUB / PNG
+- [x] فصل البيانات (TOML) عن الشكل (Theme) عن المحتوى (Sifr)
+- [x] نظام `@include` مع كشف التضمين الدائري
+- [x] نظام `@theme` و `@data` و `@page`
+- [x] Watch mode مع dependency tracking
+
+### Markdown (أساسي)
+- [x] Headings (H1–H5)
+- [x] Paragraphs
+- [x] Ordered & Unordered lists
+- [x] Bold (`*text*`)
+- [x] Italic (`_text_`)
+- [x] Bold+Italic (`_*text*_`)
+- [x] Page breaks (`@pagebreak`)
+- [x] Comments (`//`)
+
+### التصميم
+- [x] RTL auto-detection (عربي/لاتيني)
+- [x] Theme system (TOML)
+- [x] Page sizes: A4, A5, B5, Letter
+- [x] Custom fonts
+- [x] Stat Blocks (D&D monsters)
+- [x] Circle Obstacles مع التفاف النص
+- [x] Lorem generator (عربي/لاتيني)
+
+---
+
+## 🟡 قيد التنفيذ (v0.4)
+
+### Markdown (توسعة)
+- [ ] Images: `![alt](path)` + resize + caption
+- [ ] Links: `[text](url)` — PDF annotations + HTML `<a>`
+- [ ] Inline code: `` `code` ``
+- [ ] Code blocks: ` ```lang ` مع syntax highlighting
+- [ ] Tables: Markdown tables
+- [ ] Blockquotes: `> quote`
+- [ ] Horizontal rules: `---`
+- [ ] Strikethrough: `~~text~~`
+
+### التوثيق
+- [x] `FEATURES.md` — هذا الملف
+- [x] `README.md`
+- [ ] `docs/syntax.md` — مرجع صيغة Sifr
+- [ ] `docs/theme.md` — مرجع الثيم
+- [ ] `docs/components.md` — دليل المكونات (قريباً)
+
+---
+
+## 🔵 مخطط له (v0.5)
+
+### Components System
+- [ ] تعريف مكونات مخصصة في TOML
+- [ ] `@component[name]{...}` syntax
+- [ ] Component parameters + defaults
+- [ ] Component templates (Handlebars)
+
+### Layout Engine
+- [ ] Grid layout (مثل CSS Grid)
+- [ ] Multi-column text
+- [ ] General floats (ليس فقط دوائر)
+- [ ] Side notes / marginalia
+- [ ] Absolute positioning
+
+### Typography
+- [ ] OpenType features (liga, kern, calt)
+- [ ] Arabic hyphenation
+- [ ] Kerning tables
+- [ ] Font fallback chains
+
+### References
+- [ ] Table of Contents (TOC) تلقائي
+- [ ] Page numbers
+- [ ] Cross-references
+- [ ] Footnotes
+- [ ] Index
+
+---
+
+## 🟣 مخطط بعيد (v0.6+)
+
+### Interactive (HTML فقط)
+- [ ] Custom elements (`<sifr-chart>`)
+- [ ] Runtime JS (`sifr-runtime.js`)
+- [ ] Animations
+- [ ] Accordions / Tabs
+
+### تصدير إضافي
+- [ ] DOCX (عبر `docx` crate)
+- [ ] LaTeX (عكسي)
+- [ ] Reveal.js slides
+
+### واجهة رسومية
+- [ ] Flutter GUI (theme editor بالماوس)
+- [ ] Live preview
+- [ ] Drag & drop images
+
+---
+
+## 🔴 مؤجل / مرفوض
+
+- [~] نظام scripting كامل (مثل Typst) — **مرفوض فلسفياً**
+- [~] Math/LaTeX equations — **مؤجل** (يمكن عبر component خارجي)
+- [~] Forms في PDF — **مرفوض** (قيود الـ format)
