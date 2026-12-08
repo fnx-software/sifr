@@ -232,9 +232,11 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         }
                     }
                     Block::PageBreak => body.push_str("<hr class=\"page-break\" />\n"),
-                    Block::Image { path, alt, caption, .. } => {
+                    Block::Image { path, alt, width, caption } => {
+                        let size = width.filter(|v| v.is_finite() && *v > 0.0)
+                            .map(|v| format!(" style=\"width:{v}pt\"")).unwrap_or_default();
                         body.push_str(&format!(
-                            "<figure><img src=\"{}\" alt=\"{}\" />{}</figure>\n",
+                            "<figure><img src=\"{}\" alt=\"{}\"{size} />{}</figure>\n",
                             esc_xml(path),
                             esc_xml(alt),
                             caption.as_ref().map(|c| format!("<figcaption>{}</figcaption>", esc_xml(c))).unwrap_or_default()
@@ -290,7 +292,16 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     validate_semantic_blocks(&doc.blocks, true)?;
     let rtl = doc_is_rtl(doc);
     let css = build_theme_css(&doc.theme, rtl);
-    let body = blocks_to_html_body(&doc.blocks, &doc.monsters, doc.theme.dir.as_deref());
+    use base64::Engine;
+    let mut blocks = doc.blocks.clone();
+    for block in &mut blocks {
+        if let Block::Image { path, .. } = block {
+            let asset = crate::assets::read_asset(Path::new(path))?;
+            *path = format!("data:{};base64,{}", asset.kind.media_type(),
+                base64::engine::general_purpose::STANDARD.encode(&asset.bytes));
+        }
+    }
+    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.dir.as_deref());
     let lang = if rtl { "ar" } else { "en" };
     let dir = if rtl { "rtl" } else { "ltr" };
     let html = format!(

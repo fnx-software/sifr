@@ -1,6 +1,6 @@
 use super::{
     Block, RichSpan, parse_inline_spans, parse_heading, parse_ordered_list_item,
-    parse_table_row, is_table_separator, parse_blockquote_line, parse_image_line,
+    parse_table_row, is_table_separator, parse_blockquote_line,
     parse_code_fence,
 };
 use std::collections::{HashMap, HashSet};
@@ -177,8 +177,13 @@ pub fn parse_sifr_recursive(
             blocks.push(Block::ListItem { ordered: false, index: 0, spans: parse_inline_spans(text.trim()) });
         } else if line.starts_with("![") {
             flush_para(&mut para_buf, blocks);
-            let (path, alt, width) = parse_image_line(line).ok_or("Invalid image syntax")?;
-            blocks.push(Block::Image { path, alt, width, caption: None });
+            let (path, alt, width, caption) = super::markdown::parse_image_spec(line).ok_or("Invalid image syntax")?;
+            let path = std::fs::canonicalize(parent_dir.join(path))
+                .map_err(|e| format!("Cannot find image: {e}"))?;
+            if !path.is_file() { return Err("Image must be a regular local file".into()); }
+            watched.push(path.clone());
+            let path = path.to_str().ok_or("Image path is not valid UTF-8")?.to_owned();
+            blocks.push(Block::Image { path, alt, width, caption });
         } else if parse_code_fence(line).is_some() {
             flush_para(&mut para_buf, blocks);
             let lang = parse_code_fence(line).unwrap().to_string();

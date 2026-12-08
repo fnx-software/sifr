@@ -40,7 +40,7 @@ impl LayoutCache {
         // A later edit can change an earlier forward reference. Do not reuse
         // prefix checkpoints for reference-bearing documents until dependency
         // tracking can prove the resolved page map unchanged.
-        if crate::parser::validate_references(&doc.blocks)? {
+        if crate::parser::validate_references(&doc.blocks)? || doc.blocks.iter().any(|block| matches!(block, Block::Image { .. })) {
             let pages = layout_pages(doc, fonts)?;
             let stats = ReuseStats { total_blocks: doc.blocks.len(), ..ReuseStats::default() };
             self.previous = Some(CachedLayout {

@@ -106,6 +106,19 @@ fn export_pdf(
         
         for cmd in page_cmds {
             match cmd {
+                DrawCmd::Image { asset, x, y, w, h } => {
+                    use krilla::geom::{Size, Transform};
+                    use krilla::image::Image;
+                    let data = asset.bytes.to_vec().into();
+                    let image = match asset.kind {
+                        crate::assets::ImageKind::Png => Image::from_png(data, true),
+                        crate::assets::ImageKind::Jpeg => Image::from_jpeg(data, true),
+                    }?;
+                    let size = Size::from_wh(*w, *h).ok_or("Invalid image size")?;
+                    surface.push_transform(&Transform::from_translate(*x, *y));
+                    surface.draw_image(image, size);
+                    surface.pop();
+                }
                 DrawCmd::Rect { x, y, w, h, color } => {
                     let mut pb = PdfPathBuilder::new();
                     pb.move_to(*x, *y);

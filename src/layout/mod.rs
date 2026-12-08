@@ -15,6 +15,7 @@ use crate::parser::RichSpan;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DrawCmd {
+    Image { asset: crate::assets::RasterAsset, x: f32, y: f32, w: f32, h: f32 },
     Rect { x: f32, y: f32, w: f32, h: f32, color: [u8; 3] },
     Circle { cx: f32, cy: f32, r: f32, color: [u8; 3] },
     RichLine {

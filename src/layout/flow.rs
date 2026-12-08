@@ -267,6 +267,32 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         Ok(())
     }
 
+    fn image(&mut self, path: &str, requested: Option<f32>, caption: Option<&str>) -> Result<(), String> {
+        self.clear_floats();
+        let asset = crate::assets::read_asset(std::path::Path::new(path))?;
+        let available = self.width - 2.0 * self.theme.margin;
+        let ratio = asset.height as f32 / asset.width as f32;
+        let max_height = self.height - 2.0 * self.theme.margin - 12.0;
+        let requested = requested.unwrap_or(asset.width as f32);
+        if !requested.is_finite() || requested <= 0.0 { return Err("Invalid image width".into()); }
+        let width = requested.min(available).min(max_height / ratio);
+        let height = width * ratio;
+        self.ensure_room(height + 12.0)?;
+        self.commands.push(DrawCmd::Image {
+            asset, x: (self.width - width) / 2.0, y: self.y, w: width, h: height,
+        });
+        self.y += height + 6.0;
+        if let Some(caption) = caption.filter(|s| !s.is_empty()) {
+            let spans = [RichSpan { italic: true, ..RichSpan::plain(caption) }];
+            let mut style = self.line_style(&spans);
+            style.size *= 0.85;
+            self.wrap(&spans, style, 0.0, 0.0, 6.0, None)?;
+        } else {
+            self.y += 6.0;
+        }
+        Ok(())
+    }
+
     pub(super) fn push_block(
         &mut self, block: &Block, monsters: &HashMap<String, Monster>,
     ) -> Result<(), String> {
@@ -296,7 +322,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
                 let monster = monsters.get(id).ok_or_else(|| format!("Unknown StatBlock ID: {id}"))?;
                 self.statblock(monster)?;
             }
-            Block::Image { .. } => return Err("Images are not supported in paged output yet".to_string()),
+            Block::Image { path, width, caption, .. } => self.image(path, *width, caption.as_deref())?,
             Block::CodeBlock { code, .. } => self.code_block(code)?,
             Block::Table { headers, rows } => self.table(headers, rows)?,
             Block::Blockquote(inner) => self.quote(inner)?,

@@ -216,7 +216,6 @@ fn validate_output(blocks: &[Block], format: OutputFormat) -> Result<(), String>
     for block in blocks {
         let unsupported = match block {
             Block::PluginBlock { .. } => Some("custom plugins"),
-            Block::Image { .. } if format != OutputFormat::Html => Some("images"),
             _ => None,
         };
         if let Some(feature) = unsupported {

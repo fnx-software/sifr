@@ -38,6 +38,16 @@ fn export_pngs(
         
         for cmd in page_cmds {
             match cmd {
+                DrawCmd::Image { asset, x, y, w, h } => {
+                    let image = asset.pixmap()?;
+                    let transform = Transform::from_row(
+                        w * scale / image.width() as f32, 0.0, 0.0,
+                        h * scale / image.height() as f32, x * scale, y * scale,
+                    );
+                    let mut paint = tiny_skia::PixmapPaint::default();
+                    paint.quality = tiny_skia::FilterQuality::Bilinear;
+                    pixmap.draw_pixmap(0, 0, image.as_ref(), &paint, transform, None);
+                }
                 DrawCmd::Rect { x, y, w, h, color } => {
                     let mut paint = Paint::default();
                     paint.set_color_rgba8(color[0], color[1], color[2], 255);

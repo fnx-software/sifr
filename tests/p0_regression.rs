@@ -121,14 +121,14 @@ fn four_cli_outputs_and_html_direction() {
 }
 
 #[test]
-fn paged_export_rejects_unsupported_content() {
+fn paged_export_rejects_missing_image() {
     let f = Fixture::new();
     let input = f.write("book.sifr", "# Example\n\n![Missing](missing.png)\n");
     let output = f.0.join("book.pdf");
     let result = compile(&input, "pdf", &output);
     assert!(!result.status.success());
     assert!(!output.exists());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("not supported"));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("Cannot find image"));
 }
 
 #[test]
@@ -525,5 +525,53 @@ fn invalid_advanced_markdown_fails_before_export() {
     for source in ["| A | B |\n| --- | --- |\n| A |\n", "\x60\x60\x60rust\nlet a = 1;\n"] {
         let path = f.write("invalid.sifr", source);
         assert!(load_document(&path, &PluginRegistry::new()).is_err());
+    }
+}
+
+
+#[test]
+fn png_images_export_in_all_formats_with_caption_and_packaging() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    use std::io::Read;
+    let f = Fixture::new();
+    let image_path = f.0.join("picture.png");
+    let mut image = tiny_skia::Pixmap::new(80, 40).unwrap();
+    image.fill(tiny_skia::Color::from_rgba8(200, 30, 20, 255));
+    image.save_png(&image_path).unwrap();
+    let path = f.write("images.sifr", "# Image\n\n![Example](picture.png \"160\") {caption=\"Illustration\"}\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.watched_files.len(), 2);
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert!(pages[0].iter().any(|cmd| matches!(cmd, DrawCmd::Image { w, h, .. } if *w == 160.0 && *h == 80.0)));
+    for format in ["pdf", "png", "html", "epub"] {
+        let target = f.0.join(format!("images.{format}"));
+        let result = compile(&path, format, &target);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            let html = fs::read_to_string(target).unwrap();
+            assert!(html.contains("data:image/png;base64,"));
+            assert!(html.contains("<figcaption>Illustration</figcaption>"));
+        } else if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(target).unwrap()).unwrap();
+            let mut bytes = Vec::new();
+            zip.by_name("OEBPS/images/image-1.png").unwrap().read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes, fs::read(&image_path).unwrap());
+            let mut opf = String::new();
+            zip.by_name("OEBPS/content.opf").unwrap().read_to_string(&mut opf).unwrap();
+            assert!(opf.contains("media-type=\"image/png\""));
+        }
+    }
+}
+
+#[test]
+fn invalid_images_fail_instead_of_exporting_broken_content() {
+    let f = Fixture::new();
+    f.write("bad.png", "not an image");
+    let source = f.write("bad.sifr", "![Broken](bad.png)\n");
+    for format in ["pdf", "png", "html", "epub"] {
+        let output = f.0.join(format!("bad.{format}"));
+        assert!(!compile(&source, format, &output).status.success());
+        assert!(!output.exists());
     }
 }

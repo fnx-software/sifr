@@ -15,7 +15,7 @@ impl EpubRenderer {
 }
 
 fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
-    validate_semantic_blocks(&doc.blocks, false)?;
+    validate_semantic_blocks(&doc.blocks, true)?;
     let rtl = doc_is_rtl(doc);
     let lang = if rtl { "ar" } else { "en" };
     let dir = if rtl { "rtl" } else { "ltr" };
@@ -48,6 +48,26 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         chapters.push((current_title, current_blocks));
     }
     
+    // Package each local asset once, using safe deterministic archive paths.
+    let mut assets = Vec::<(String, crate::assets::RasterAsset)>::new();
+    let mut asset_paths = std::collections::HashMap::<String, String>::new();
+    for (_, blocks) in &mut chapters {
+        for block in blocks {
+            if let Block::Image { path, .. } = block {
+                let target = if let Some(target) = asset_paths.get(path) {
+                    target.clone()
+                } else {
+                    let asset = crate::assets::read_asset(Path::new(path))?;
+                    let target = format!("images/image-{}.{}", assets.len() + 1, asset.kind.extension());
+                    assets.push((target.clone(), asset));
+                    asset_paths.insert(path.clone(), target.clone());
+                    target
+                };
+                *path = target;
+            }
+        }
+    }
+
     let tmp = out_path.with_extension("tmp.epub");
     let file = File::create(&tmp).map_err(|e| format!("Failed to create EPUB: {e}"))?;
     let mut zip = ZipWriter::new(file);
@@ -76,6 +96,15 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     let mut publication_id = StablePublicationId::new();
     publication_id.add(doc.title.as_bytes());
     publication_id.add(lang.as_bytes());
+    for (index, (name, asset)) in assets.iter().enumerate() {
+        zip.start_file(format!("OEBPS/{name}"), deflated).map_err(|e| e.to_string())?;
+        zip.write_all(&asset.bytes).map_err(|e| e.to_string())?;
+        publication_id.add(&asset.bytes);
+        manifest_items.push_str(&format!(
+            "    <item id=\"image-{}\" href=\"{}\" media-type=\"{}\"/>\n",
+            index + 1, name, asset.kind.media_type()
+        ));
+    }
     
     for (i, (title, cblocks)) in chapters.iter().enumerate() {
         let fname = format!("chapter_{}.xhtml", i + 1);

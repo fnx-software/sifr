@@ -273,26 +273,31 @@ pub fn parse_blockquote_line(line: &str) -> Option<&str> {
     trimmed.strip_prefix("> ").or_else(|| trimmed.strip_prefix('>')).map(|s| s.trim())
 }
 
-pub fn parse_image_line(line: &str) -> Option<(String, String, Option<f32>)> {
-    let trimmed = line.trim();
-    if !trimmed.starts_with("![") {
-        return None;
-    }
-    let close_bracket = trimmed.find(']')?;
-    if trimmed.get(close_bracket + 1..close_bracket + 2) != Some("(") {
-        return None;
-    }
-    let close_paren = trimmed[close_bracket + 2..].find(')')? + close_bracket + 2;
-    let alt = trimmed[2..close_bracket].to_string();
-    let inner = &trimmed[close_bracket + 2..close_paren];
-    let (path, width) = if let Some(q) = inner.rfind('"') {
-        let p = inner[..q].trim().to_string();
-        let w = inner[q + 1..].trim().trim_matches('"').parse::<f32>().ok();
-        (p, w)
-    } else {
-        (inner.trim().to_string(), None)
+/// Markdown image with optional width in points and optional visible caption.
+/// ![alt](local.png "180") {caption="Caption"}
+pub(crate) fn parse_image_spec(line: &str) -> Option<(String, String, Option<f32>, Option<String>)> {
+    let trimmed = line.trim().strip_prefix("![")?;
+    let close = trimmed.find("](")?;
+    let alt = trimmed[..close].to_string();
+    let rest = &trimmed[close + 2..];
+    let paren = rest.find(')')?;
+    let inner = rest[..paren].trim();
+    let tail = rest[paren + 1..].trim();
+    let (path, width) = if inner.ends_with('"') {
+        let start = inner[..inner.len() - 1].rfind('"')?;
+        let width = inner[start + 1..inner.len() - 1].parse::<f32>().ok()?;
+        if !width.is_finite() || width <= 0.0 { return None; }
+        (inner[..start].trim(), Some(width))
+    } else { (inner, None) };
+    if path.is_empty() { return None; }
+    let caption = if tail.is_empty() { None } else {
+        Some(tail.strip_prefix("{caption=\"")?.strip_suffix("\"}")?.to_owned())
     };
-    Some((path, alt, width))
+    Some((path.to_owned(), alt, width, caption))
+}
+
+pub fn parse_image_line(line: &str) -> Option<(String, String, Option<f32>)> {
+    parse_image_spec(line).map(|(path, alt, width, _)| (path, alt, width))
 }
 
 pub fn parse_code_fence(line: &str) -> Option<&str> {
