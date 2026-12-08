@@ -682,6 +682,7 @@ dependencies = [
 name = "sifr"
 version = "0.3.0"
 dependencies = [
+ "base64",
  "clap",
  "cosmic-text",
  "krilla",
@@ -690,6 +691,8 @@ dependencies = [
  "toml",
  "unicode-bidi",
  "zip",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

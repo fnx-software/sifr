@@ -1,0 +1,248 @@
+//! Paged Markdown blocks. All measurements use the same shaper as text flow.
+//! Keep table rows atomic and repeat the header on each continuation page.
+
+use std::collections::HashMap;
+use crate::parser::{detect_rtl, Block, RichSpan, TocEntry};
+use super::flow::{LineStyle, PageFlow};
+use super::line_break::INITIAL_HINT;
+use super::text::spans_to_tokens;
+use super::DrawCmd;
+
+struct Cell {
+    lines: Vec<Vec<RichSpan>>,
+    style: LineStyle,
+}
+
+struct Row {
+    cells: Vec<Cell>,
+    height: f32,
+}
+
+impl PageFlow<'_, '_> {
+    pub(super) fn clear_floats(&mut self) {
+        for obstacle in &self.obstacles {
+            self.y = self.y.max(obstacle.cy + obstacle.r + obstacle.padding + 8.0);
+        }
+        // These blocks are placed below the floats. No future content needs
+        // to avoid a float that ended above the current flow cursor.
+        self.obstacles.clear();
+    }
+
+    pub(super) fn rule(&mut self) -> Result<(), String> {
+        self.clear_floats();
+        self.ensure_room(15.0)?;
+        self.commands.push(DrawCmd::Rect {
+            x: self.theme.margin, y: self.y + 6.0,
+            w: self.width - 2.0 * self.theme.margin, h: 1.0,
+            color: self.theme.accent_color,
+        });
+        self.y += 15.0;
+        Ok(())
+    }
+
+    pub(super) fn quote(&mut self, blocks: &[Block]) -> Result<(), String> {
+        self.clear_floats();
+        for block in blocks {
+            let Block::Paragraph(spans) = block else {
+                return Err("Only paragraphs are supported inside paged blockquotes".into());
+            };
+            let style = self.line_style(spans);
+            let tokens = spans_to_tokens(spans);
+            let mut index = 0;
+            let mut hint = INITIAL_HINT;
+            while index < tokens.len() {
+                self.ensure_room(style.height)?;
+                let (start, end) = self.span(style, 12.0, 12.0);
+                let (next, line) = self.fit(&tokens, index, end - start, style, hint)
+                    .ok_or("Blockquote contains an unbreakable word wider than its text area")?;
+                let x = if style.rtl { end + 8.0 } else { start - 10.0 };
+                self.commands.push(DrawCmd::Rect {
+                    x, y: self.y, w: 2.0, h: style.height, color: self.theme.accent_color,
+                });
+                self.emit(line, start, end, style);
+                self.y += style.height;
+                hint = next - index;
+                index = next;
+            }
+            self.y += 4.0;
+        }
+        self.y += 5.0;
+        Ok(())
+    }
+
+    pub(super) fn code_block(&mut self, lang: &str, code: &str) -> Result<(), String> {
+        self.clear_floats();
+        let size = self.theme.font_size * 0.85;
+        let height = self.theme.line_height.max(size + 4.0);
+        let style = LineStyle { size, height, color: self.theme.text_color, rtl: false };
+        let left = self.theme.margin + 8.0;
+        let right = self.width - self.theme.margin - 8.0;
+        // Preserve indentation and blank lines. Expand tabs to four spaces.
+        // Long code lines are rejected rather than clipped or silently broken.
+        for line in code.split('\n') {
+            let spans = crate::parser::highlight::highlight_line(lang, &line.replace('\t', "    "));
+            if self.measure.measure(self.fonts, &spans, size, height, false) > right - left {
+                return Err("Code line exceeds the available width; break the line or reduce the font size".into());
+            }
+            self.ensure_room(height)?;
+            self.commands.push(DrawCmd::Rect {
+                x: self.theme.margin, y: self.y, w: self.width - 2.0 * self.theme.margin,
+                h: height, color: self.theme.card_bg,
+            });
+            self.emit(spans, left, right, style);
+            self.y += height;
+        }
+        self.y += 9.0;
+        Ok(())
+    }
+
+    fn measure_row(&mut self, row: &[Vec<RichSpan>], width: f32, header: bool) -> Result<Row, String> {
+        let size = self.theme.font_size * 0.9;
+        let height = self.theme.line_height.max(size + 3.0);
+        let mut cells = Vec::with_capacity(row.len());
+        let mut max_lines = 1;
+        for spans in row {
+            let spans: Vec<_> = spans.iter().map(|span| RichSpan {
+                bold: header || span.bold,
+                ..span.clone()
+            }).collect();
+            let style = LineStyle { size, height, color: self.theme.text_color,
+                rtl: detect_rtl(&spans, self.theme.dir.as_deref()) };
+            let tokens = spans_to_tokens(&spans);
+            let mut lines = Vec::new();
+            let mut index = 0;
+            let mut hint = INITIAL_HINT;
+            while index < tokens.len() {
+                let (next, line) = self.fit(&tokens, index, width - 12.0, style, hint)
+                    .ok_or("Table cell contains an unbreakable word wider than its column")?;
+                lines.push(line);
+                hint = next - index;
+                index = next;
+            }
+            max_lines = max_lines.max(lines.len());
+            cells.push(Cell { lines, style });
+        }
+        Ok(Row { cells, height: max_lines as f32 * height + 12.0 })
+    }
+
+    fn draw_row(&mut self, row: &Row, width: f32, rtl: bool, header: bool) {
+        let top = self.y;
+        let left = self.theme.margin;
+        let total = width * row.cells.len() as f32;
+        if header {
+            self.commands.push(DrawCmd::Rect { x: left, y: top, w: total, h: row.height, color: self.theme.card_bg });
+        }
+        for (index, cell) in row.cells.iter().enumerate() {
+            let col = if rtl { row.cells.len() - 1 - index } else { index };
+            let x = left + col as f32 * width;
+            self.commands.push(DrawCmd::Rect {
+                x, y: top, w: 0.6, h: row.height, color: self.theme.accent_color,
+            });
+            self.y = top + 6.0;
+            for line in &cell.lines {
+                self.emit(line.clone(), x + 6.0, x + width - 6.0, cell.style);
+                self.y += cell.style.height;
+            }
+        }
+        self.commands.push(DrawCmd::Rect {
+            x: left + total - 0.6, y: top, w: 0.6, h: row.height,
+            color: self.theme.accent_color,
+        });
+        self.commands.push(DrawCmd::Rect {
+            x: left, y: top, w: total, h: 0.6, color: self.theme.accent_color,
+        });
+        self.commands.push(DrawCmd::Rect {
+            x: left, y: top + row.height - 0.6, w: total, h: 0.6,
+            color: self.theme.accent_color,
+        });
+        self.y = top + row.height;
+    }
+
+    pub(super) fn table(&mut self, headers: &[Vec<RichSpan>], rows: &[Vec<Vec<RichSpan>>]) -> Result<(), String> {
+        self.clear_floats();
+        if headers.is_empty() || rows.iter().any(|row| row.len() != headers.len()) {
+            return Err("Every table row must have the same nonzero number of columns as its header".into());
+        }
+        let width = (self.width - 2.0 * self.theme.margin) / headers.len() as f32;
+        if width < 40.0 {
+            return Err("Too many table columns for the page width".into());
+        }
+        let rtl = detect_rtl(&headers.iter().flatten().cloned().collect::<Vec<_>>(), self.theme.dir.as_deref());
+        let header = self.measure_row(headers, width, true)?;
+        let capacity = self.height - 2.0 * self.theme.margin;
+        if header.height > capacity {
+            return Err("Table header is taller than the available page area".into());
+        }
+        if rows.is_empty() {
+            self.ensure_room(header.height)?;
+            self.draw_row(&header, width, rtl, true);
+        } else {
+            let mut header_drawn = false;
+            for cells in rows {
+                let row = self.measure_row(cells, width, false)?;
+                if header.height + row.height > capacity {
+                    return Err("Table row plus its repeated header is taller than the page area".into());
+                }
+                if !header_drawn {
+                    self.ensure_room(header.height + row.height)?;
+                    self.draw_row(&header, width, rtl, true);
+                    header_drawn = true;
+                } else if self.y + row.height > self.bottom() {
+                    self.next_page()?;
+                    self.draw_row(&header, width, rtl, true);
+                }
+                self.draw_row(&row, width, rtl, false);
+            }
+        }
+        self.y += 9.0;
+        Ok(())
+    }
+
+    pub(super) fn toc(
+        &mut self, title: &str, entries: &[TocEntry], pages: &HashMap<String, u64>, initial: u64,
+    ) -> Result<(), String> {
+        self.clear_floats();
+        let title_spans = vec![RichSpan::plain(title)];
+        self.heading(2, &title_spans)?;
+        let rtl = detect_rtl(&title_spans, self.theme.dir.as_deref());
+        let number_style = LineStyle { size: self.theme.font_size, height: self.theme.line_height,
+            color: self.theme.accent_color, rtl: false };
+        for entry in entries {
+            let number = vec![RichSpan::plain(pages.get(&entry.anchor).copied().unwrap_or(initial).to_string())];
+            let number_width = self.measure.measure(self.fonts, &number, number_style.size, number_style.height, false);
+            let indent = (entry.level.saturating_sub(1) as f32) * 12.0;
+            let spans = vec![RichSpan::plain(&entry.title)];
+            let style = self.line_style(&spans);
+            let width = self.width - 2.0 * self.theme.margin - indent - number_width - 14.0;
+            if width <= 0.0 { return Err("TOC entry has insufficient width".into()); }
+            let tokens = spans_to_tokens(&spans);
+            let mut index = 0;
+            let mut hint = INITIAL_HINT;
+            let mut lines = Vec::new();
+            while index < tokens.len() {
+                let (next, line) = self.fit(&tokens, index, width, style, hint)
+                    .ok_or("TOC contains an unbreakable heading wider than its text area")?;
+                lines.push(line);
+                hint = next - index;
+                index = next;
+            }
+            self.ensure_room(lines.len().max(1) as f32 * style.height + 4.0)?;
+            let left = self.theme.margin;
+            let right = self.width - self.theme.margin;
+            let (a, b, number_x) = if rtl {
+                (left + number_width + 14.0, right - indent, left)
+            } else {
+                (left + indent, right - number_width - 14.0, right - number_width)
+            };
+            self.emit(number, number_x, number_x + number_width, number_style);
+            for line in lines {
+                self.emit(line, a, b, style);
+                self.y += style.height;
+            }
+            self.y += 4.0;
+        }
+        self.y += 9.0;
+        Ok(())
+    }
+
+}

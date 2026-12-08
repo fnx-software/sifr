@@ -39,6 +39,10 @@ pub struct Theme {
     pub page_numbers: bool,
     pub page_number_start: u32,
     pub page_number_align: PageNumberAlign,
+    pub page_header: Option<String>,
+    pub page_footer: Option<String>,
+    pub page_header_align: PageNumberAlign,
+    pub page_footer_align: PageNumberAlign,
 }
 
 impl Default for Theme {
@@ -58,6 +62,10 @@ impl Default for Theme {
             page_numbers: false,
             page_number_start: 1,
             page_number_align: PageNumberAlign::Center,
+            page_header: None,
+            page_footer: None,
+            page_header_align: PageNumberAlign::Center,
+            page_footer_align: PageNumberAlign::Center,
         }
     }
 }
@@ -79,8 +87,13 @@ impl Theme {
         if self.page_number_start == 0 {
             return Err("Page numbering must start at 1 or greater".to_string());
         }
-        if self.page_numbers && self.margin < 24.0 {
-            return Err("Page numbers require a page margin of at least 24 points".to_string());
+        if (self.page_numbers || self.page_header.is_some() || self.page_footer.is_some()) && self.margin < 24.0 {
+            return Err("Page decorations require a page margin of at least 24 points".to_string());
+        }
+        for template in [self.page_header.as_deref(), self.page_footer.as_deref()].into_iter().flatten() {
+            if template.len() > 512 || template.chars().any(char::is_control) {
+                return Err("Header/footer templates must be a single line of at most 512 bytes".into());
+            }
         }
         if let Some(dir) = self.dir.as_deref() {
             if !["rtl", "ltr", "auto"].iter().any(|v| dir.eq_ignore_ascii_case(v)) {

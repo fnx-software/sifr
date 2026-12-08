@@ -1,3 +1,4 @@
+pub(crate) mod assets;
 pub mod cli;
 pub mod parser;
 pub mod renderer;

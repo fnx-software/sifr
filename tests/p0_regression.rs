@@ -121,14 +121,14 @@ fn four_cli_outputs_and_html_direction() {
 }
 
 #[test]
-fn paged_export_rejects_unsupported_content() {
+fn paged_export_rejects_missing_image() {
     let f = Fixture::new();
     let input = f.write("book.sifr", "# Example\n\n![Missing](missing.png)\n");
     let output = f.0.join("book.pdf");
     let result = compile(&input, "pdf", &output);
     assert!(!result.status.success());
     assert!(!output.exists());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("not supported"));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("Cannot find image"));
 }
 
 #[test]
@@ -470,4 +470,213 @@ fn anchors_without_page_references_are_semantic_ids() {
     let mut chapter = String::new();
     zip.by_name("OEBPS/chapter_1.xhtml").unwrap().read_to_string(&mut chapter).unwrap();
     assert!(chapter.contains("id=\"chapter-one\""));
+}
+#[test]
+fn advanced_markdown_example_exports_all_formats() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    f.write("theme.toml", include_str!("../example/theme.toml"));
+    let path = f.write("markdown.sifr", include_str!("../example/markdown.sifr"));
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let lines: Vec<String> = pages.iter().flatten().filter_map(|cmd| match cmd {
+        DrawCmd::RichLine { spans, .. } => Some(plain_text(spans)),
+        _ => None,
+    }).collect();
+    assert!(lines.iter().any(|line| line == "    println!(\"Hello Sifr\");"));
+    assert!(lines.iter().any(|line| line == "Dragon"));
+    assert!(lines.iter().any(|line| line.contains("فقرة مقتبسة")));
+    for format in ["pdf", "png", "html", "epub"] {
+        let target = f.0.join(format!("markdown.{format}"));
+        let output = compile(&path, format, &target);
+        assert!(output.status.success(), "{format}: {}", String::from_utf8_lossy(&output.stderr));
+    }
+}
+
+#[test]
+fn paged_tables_repeat_header_after_automatic_breaks() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let mut text = String::from("@page[size = a5]\n| Column A | Column B |\n| --- | --- |\n");
+    for i in 0..100 {
+        text.push_str(&format!("| Entry {i} | Value {i} |\n"));
+    }
+    let path = f.write("table.sifr", &text);
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert!(pages.len() > 3);
+    let mut entries = 0;
+    for page in &pages {
+        let lines: Vec<_> = page.iter().filter_map(|cmd| match cmd {
+            DrawCmd::RichLine { spans, .. } => Some(plain_text(spans)),
+            _ => None,
+        }).collect();
+        assert_eq!(lines.iter().filter(|line| *line == "Column A").count(), 1);
+        entries += lines.iter().filter(|line| line.starts_with("Entry ")).count();
+    }
+    assert_eq!(entries, 100);
+}
+
+#[test]
+fn invalid_advanced_markdown_fails_before_export() {
+    let f = Fixture::new();
+    for source in ["| A | B |\n| --- | --- |\n| A |\n", "\x60\x60\x60rust\nlet a = 1;\n"] {
+        let path = f.write("invalid.sifr", source);
+        assert!(load_document(&path, &PluginRegistry::new()).is_err());
+    }
+}
+
+
+#[test]
+fn png_images_export_in_all_formats_with_caption_and_packaging() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    use std::io::Read;
+    let f = Fixture::new();
+    let image_path = f.0.join("picture.png");
+    let mut image = tiny_skia::Pixmap::new(80, 40).unwrap();
+    image.fill(tiny_skia::Color::from_rgba8(200, 30, 20, 255));
+    image.save_png(&image_path).unwrap();
+    let path = f.write("images.sifr", "# Image\n\n![Example](picture.png \"160\") {caption=\"Illustration\"}\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.watched_files.len(), 2);
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert!(pages[0].iter().any(|cmd| matches!(cmd, DrawCmd::Image { w, h, .. } if *w == 160.0 && *h == 80.0)));
+    for format in ["pdf", "png", "html", "epub"] {
+        let target = f.0.join(format!("images.{format}"));
+        let result = compile(&path, format, &target);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            let html = fs::read_to_string(target).unwrap();
+            assert!(html.contains("data:image/png;base64,"));
+            assert!(html.contains("<figcaption>Illustration</figcaption>"));
+        } else if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(target).unwrap()).unwrap();
+            let mut bytes = Vec::new();
+            zip.by_name("OEBPS/images/image-1.png").unwrap().read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes, fs::read(&image_path).unwrap());
+            let mut opf = String::new();
+            zip.by_name("OEBPS/content.opf").unwrap().read_to_string(&mut opf).unwrap();
+            assert!(opf.contains("media-type=\"image/png\""));
+        }
+    }
+}
+
+#[test]
+fn invalid_images_fail_instead_of_exporting_broken_content() {
+    let f = Fixture::new();
+    f.write("bad.png", "not an image");
+    let source = f.write("bad.sifr", "![Broken](bad.png)\n");
+    for format in ["pdf", "png", "html", "epub"] {
+        let output = f.0.join(format!("invalid-output.{format}"));
+        assert!(!compile(&source, format, &output).status.success());
+        assert!(!output.exists());
+    }
+}
+
+
+#[test]
+fn external_links_and_strike_emit_geometry_without_unsafe_pdf_actions() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let path = f.write("links.sifr", "Visit [Example](https://example.com) and ~~old text~~.\n\n[Unsafe](javascript:alert)\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert!(pages.iter().flatten().any(|cmd| matches!(cmd, DrawCmd::Link { url, w, h, .. }
+        if url == "https://example.com" && *w > 0.0 && *h > 0.0)));
+    assert!(!pages.iter().flatten().any(|cmd| matches!(cmd, DrawCmd::Link { url, .. }
+        if url.starts_with("javascript:"))));
+    assert!(pages.iter().flatten().filter(|cmd| matches!(cmd, DrawCmd::Rect { h, .. } if *h < 2.0)).count() >= 2);
+    let pdf = f.0.join("links.pdf");
+    let output = compile(&path, "pdf", &pdf);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(fs::metadata(pdf).unwrap().len() > 0);
+}
+
+#[test]
+fn automatic_toc_resolves_pages_and_semantic_links() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    use std::io::Read;
+    let f = Fixture::new();
+    let path = f.write("toc.sifr", "@page[page_numbers = true, page_number_start = 5]\n@toc[depth = 2, title = Contents]\n\n@pagebreak\n# First {#first}\n\n## Subheading\n\n@pagebreak\n# Second {#second}\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let Block::Toc { entries, .. } = &doc.blocks[0] else { panic!("missing TOC") };
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[1].anchor, "sifr-heading-1");
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 3);
+    let toc_text: Vec<_> = pages[0].iter().filter_map(|cmd| match cmd {
+        DrawCmd::RichLine { spans, .. } => Some(plain_text(spans)),
+        _ => None,
+    }).collect();
+    assert!(toc_text.windows(2).any(|pair| pair[0] == "6" && pair[1] == "First"));
+    assert!(toc_text.windows(2).any(|pair| pair[0] == "7" && pair[1] == "Second"));
+    for format in ["pdf", "png", "html", "epub"] {
+        let target = f.0.join(format!("toc.{format}"));
+        let result = compile(&path, format, &target);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            let html = fs::read_to_string(target).unwrap();
+            assert!(html.contains("href=\"#sifr-heading-1\""));
+            assert!(html.contains("id=\"sifr-heading-1\""));
+        } else if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(target).unwrap()).unwrap();
+            let mut xhtml = String::new();
+            zip.by_name("OEBPS/chapter_1.xhtml").unwrap().read_to_string(&mut xhtml).unwrap();
+            assert!(xhtml.contains("chapter_2.xhtml#first"));
+            assert!(xhtml.contains("chapter_3.xhtml#second"));
+        }
+    }
+}
+
+#[test]
+fn toc_generated_anchors_do_not_collide_with_explicit_ids() {
+    let f = Fixture::new();
+    let path = f.write("toc.sifr", "@toc\n\n# Explicit {#sifr-heading-1}\n\n# Automatic\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let Block::Toc { entries, .. } = &doc.blocks[0] else { panic!("missing TOC") };
+    assert_eq!(entries[0].anchor, "sifr-heading-1");
+    assert_eq!(entries[1].anchor, "sifr-heading-2");
+    let invalid = f.write("invalid.sifr", "@toc[depth = 9]\n# Chapter\n");
+    assert!(load_document(&invalid, &PluginRegistry::new()).is_err());
+}
+
+#[test]
+fn page_header_and_footer_templates_expand_and_stay_in_margins() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    f.write("theme.toml", "page_numbers = true\npage_number_start = 8\npage_header = \"{title}\"\npage_footer = \"Page {page}\"\npage_header_align = \"right\"\npage_footer_align = \"left\"\n");
+    let path = f.write("book.sifr", "@theme(theme.toml)\n# Book title\n\n@pagebreak\n\n## Chapter\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 2);
+    let (_, h) = doc.theme.page_dimensions();
+    for (index, page) in pages.iter().enumerate() {
+        let header = page.iter().filter_map(|cmd| match cmd {
+            DrawCmd::RichLine { spans, y, .. } if *y < doc.theme.margin => Some(plain_text(spans)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let footer = page.iter().filter_map(|cmd| match cmd {
+            DrawCmd::RichLine { spans, y, .. } if *y >= h - doc.theme.margin => Some(plain_text(spans)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(header, vec!["Book title".to_string()]);
+        assert_eq!(footer, vec![format!("Page {}", 8 + index)]);
+    }
+}
+
+#[test]
+fn too_wide_page_decoration_is_not_silently_clipped() {
+    use cosmic_text::FontSystem;
+    let f = Fixture::new();
+    let path = f.write("book.sifr", "# Book\n");
+    let mut doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    doc.theme.page_header = Some("W".repeat(400));
+    let result = sifr::layout::layout_pages(&doc, &mut FontSystem::new());
+    assert!(result.is_err());
 }

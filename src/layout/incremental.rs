@@ -10,6 +10,7 @@ use super::{DrawCmd, layout_pages};
 use super::flow::{FlowCheckpoint, PageFlow};
 
 struct CachedLayout {
+    title: String,
     theme: Theme,
     monsters: HashMap<String, Monster>,
     blocks: Vec<Block>,
@@ -40,10 +41,11 @@ impl LayoutCache {
         // A later edit can change an earlier forward reference. Do not reuse
         // prefix checkpoints for reference-bearing documents until dependency
         // tracking can prove the resolved page map unchanged.
-        if crate::parser::validate_references(&doc.blocks)? {
+        if crate::parser::validate_references(&doc.blocks)? || crate::parser::has_toc(&doc.blocks) || doc.blocks.iter().any(|block| matches!(block, Block::Image { .. })) {
             let pages = layout_pages(doc, fonts)?;
             let stats = ReuseStats { total_blocks: doc.blocks.len(), ..ReuseStats::default() };
             self.previous = Some(CachedLayout {
+                title: doc.title.clone(),
                 theme: doc.theme.clone(),
                 monsters: doc.monsters.clone(),
                 blocks: doc.blocks.clone(),
@@ -56,7 +58,7 @@ impl LayoutCache {
         // All theme/data changes conservatively invalidate every checkpoint.
         // A stable font database is maintained by the calling watch process.
         let reusable = self.previous.as_ref().filter(|previous| {
-            previous.theme == doc.theme && previous.monsters == doc.monsters
+            previous.title == doc.title && previous.theme == doc.theme && previous.monsters == doc.monsters
         });
         let common = reusable.map_or(0, |previous| {
             previous.blocks.iter().zip(&doc.blocks)
@@ -74,7 +76,7 @@ impl LayoutCache {
             }));
         }
 
-        let mut flow = PageFlow::new(&doc.theme, fonts);
+        let mut flow = PageFlow::for_document(doc, fonts);
         let mut checkpoints = Vec::new();
         let mut stats = ReuseStats {
             total_blocks: doc.blocks.len(),
@@ -107,10 +109,11 @@ impl LayoutCache {
         // Commit only after successful layout. Failed edits retain the old
         // valid checkpoint set so the next corrected edit can still reuse it.
         self.previous = Some(CachedLayout {
+                title: doc.title.clone(),
             theme: doc.theme.clone(),
             monsters: doc.monsters.clone(),
             blocks: doc.blocks.clone(),
-            pages: flow.finish(),
+            pages: flow.finish()?,
             checkpoints,
         });
         Ok((&self.previous.as_ref().expect("stored above").pages, stats))
@@ -293,6 +296,19 @@ mod tests {
         let (pages, _) = cache.update(&doc, &mut fonts).unwrap();
         assert!(pages[0].iter().any(|cmd| matches!(cmd, DrawCmd::RichLine { spans, .. }
             if crate::parser::plain_text(spans) == "See page 3.")));
+    }
+
+    #[test]
+    fn changed_title_invalidates_running_header_checkpoints() {
+        let mut fonts = FontSystem::new();
+        let mut cache = LayoutCache::default();
+        let mut doc = document(vec![paragraph("Page one"), Block::PageBreak, paragraph("Page two")]);
+        doc.theme.page_header = Some("{title}".into());
+        assert_parity(&mut cache, &doc, &mut fonts);
+        doc.blocks[2] = paragraph("Revised last paragraph");
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 2);
+        doc.title = "New running title".into();
+        assert_eq!(assert_parity(&mut cache, &doc, &mut fonts).reused_blocks, 0);
     }
 
     #[test]

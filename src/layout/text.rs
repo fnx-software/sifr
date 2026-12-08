@@ -28,7 +28,7 @@ pub(super) struct RichToken {
 
 fn same_style(a: &RichSpan, b: &RichSpan) -> bool {
     a.bold == b.bold && a.italic == b.italic && a.strikethrough == b.strikethrough
-        && a.code == b.code && a.link == b.link
+        && a.code == b.code && a.link == b.link && a.foreground == b.foreground
 }
 
 /// Set the base direction of each independently shaped line, including
@@ -56,10 +56,10 @@ pub(super) fn spans_to_tokens(spans: &[RichSpan]) -> Vec<RichToken> {
                 if same_style(last, sp) {
                     last.text.push(ch);
                 } else {
-                    current.push(RichSpan { text: ch.to_string(), bold: sp.bold, italic: sp.italic, strikethrough: sp.strikethrough, code: sp.code, link: sp.link.clone() });
+                    current.push(RichSpan { text: ch.to_string(), bold: sp.bold, italic: sp.italic, strikethrough: sp.strikethrough, code: sp.code, link: sp.link.clone(), foreground: sp.foreground });
                 }
             } else {
-                current.push(RichSpan { text: ch.to_string(), bold: sp.bold, italic: sp.italic, strikethrough: sp.strikethrough, code: sp.code, link: sp.link.clone() });
+                current.push(RichSpan { text: ch.to_string(), bold: sp.bold, italic: sp.italic, strikethrough: sp.strikethrough, code: sp.code, link: sp.link.clone(), foreground: sp.foreground });
             }
         }
     }
@@ -77,7 +77,13 @@ pub(super) fn tokens_to_line_spans(tokens: &[RichToken]) -> Vec<RichSpan> {
                 if same_style(last, &RichSpan::plain("")) {
                     last.text.push(' ');
                 } else {
-                    out.push(RichSpan { text: " ".to_string(), bold: false, italic: false, strikethrough: false, code: false, link: None });
+                    let mut space = RichSpan::plain(" ");
+                    if let Some(next) = tok.parts.first() {
+                        if same_style(last, next) && (last.strikethrough || last.link.is_some() || last.code) {
+                            space = RichSpan { text: " ".into(), ..last.clone() };
+                        }
+                    }
+                    out.push(space);
                 }
             }
         }
@@ -112,7 +118,19 @@ pub(crate) fn prepare_line(
     b.set_wrap(Wrap::None);
     b.set_metrics_and_size(Metrics::new(font_size, line_height), None, None);
     b.set_rich_text(
-        directed.iter().map(|span| (span.text.as_str(), span_attrs(&base, span.bold, span.italic))),
+        directed.iter().enumerate().map(|(index, span)| {
+            let attrs = span_attrs(&base, span.bold, span.italic);
+            let attrs = if span.code { attrs.family(Family::Monospace) } else { attrs };
+            let attrs = if let Some([r, g, b]) = span.foreground {
+                attrs.color(cosmic_text::Color::rgb(r, g, b))
+            } else { attrs };
+            let attrs = if span.strikethrough || span.link.is_some() {
+                // Metadata 0 means no decoration. Preserve original span index
+                // even when a leading directional mark was inserted.
+                attrs.metadata(index + 1 - (directed.len() - spans.len()))
+            } else { attrs };
+            (span.text.as_str(), attrs)
+        }),
         &base,
         Shaping::Advanced,
         Some(Align::Left),
@@ -166,6 +184,53 @@ impl<'a> WidthMeasurer<'a> {
             #[cfg(test)]
             misses: 0,
         }
+    }
+
+    pub(super) fn decorations(
+        &mut self, font_system: &mut FontSystem, spans: &[RichSpan],
+        size: f32, height: f32, rtl: bool, start: f32, end: f32, y: f32, color: [u8; 3],
+    ) -> Vec<super::DrawCmd> {
+        use super::DrawCmd;
+        prepare_line(&mut self.buffer, font_system, spans, size, height, self.font_family, rtl);
+        let mut decorations = Vec::new();
+        for run in self.buffer.borrow_with(font_system).layout_runs() {
+            let x = if rtl { end - run.line_w } else { start };
+            let mut segments = Vec::<(usize, f32, f32)>::new();
+            for glyph in run.glyphs {
+                if glyph.metadata == 0 || glyph.w <= 0.0 { continue; }
+                let a = (x + glyph.x).max(start);
+                let b = (x + glyph.x + glyph.w).min(end);
+                if b > a { segments.push((glyph.metadata - 1, a, b)); }
+            }
+            segments.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let mut merged: Vec<(usize, f32, f32)> = Vec::new();
+            for (index, a, b) in segments {
+                if let Some(last) = merged.last_mut() {
+                    if last.0 == index && a <= last.2 + 0.5 {
+                        last.2 = last.2.max(b);
+                        continue;
+                    }
+                }
+                merged.push((index, a, b));
+            }
+            for (index, a, b) in merged {
+                let Some(span) = spans.get(index) else { continue; };
+                let thickness = (size / 18.0).max(0.5);
+                let baseline = y + run.line_y;
+                if span.strikethrough {
+                    decorations.push(DrawCmd::Rect {
+                        x: a, y: (baseline - size * 0.3).max(y), w: b - a, h: thickness, color,
+                    });
+                }
+                if let Some(url) = span.link.as_deref().filter(|url| super::safe_external_link(url)) {
+                    decorations.push(DrawCmd::Rect {
+                        x: a, y: (baseline + 1.0).min(y + height - thickness), w: b - a, h: thickness, color,
+                    });
+                    decorations.push(DrawCmd::Link { x: a, y, w: b - a, h: height, url: url.to_owned() });
+                }
+            }
+        }
+        decorations
     }
 
     pub(super) fn measure(

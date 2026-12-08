@@ -1,6 +1,6 @@
 use super::{
     Block, RichSpan, parse_inline_spans, parse_heading, parse_ordered_list_item,
-    parse_table_row, is_table_separator, parse_blockquote_line, parse_image_line,
+    parse_table_row, is_table_separator, parse_blockquote_line,
     parse_code_fence,
 };
 use std::collections::{HashMap, HashSet};
@@ -88,6 +88,7 @@ pub fn parse_sifr_recursive(
             
             match cmd_name {
                 "@page" => page_overrides.extend(pairs),
+                "@toc" => blocks.push(super::toc::parse_toc(pairs)?),
                 "@circle" => {
                     let (mut cx, mut cy, mut r, mut pad) = (155.0_f32, -1.0_f32, 90.0_f32, 14.0_f32);
                     for (k, v) in pairs {
@@ -115,7 +116,10 @@ pub fn parse_sifr_recursive(
             i += 1; continue;
         }
         
-        if line.starts_with("@page[") {
+        if line == "@toc" || line.starts_with("@toc[") {
+            flush_para(&mut para_buf, blocks);
+            blocks.push(super::toc::parse_toc(if line == "@toc" { Vec::new() } else { parse_kv_block(&extract_arg(line)) })?);
+        } else if line.starts_with("@page[") {
             flush_para(&mut para_buf, blocks);
             page_overrides.extend(parse_kv_block(&extract_arg(line)));
         } else if line.starts_with("@include(") {
@@ -177,8 +181,13 @@ pub fn parse_sifr_recursive(
             blocks.push(Block::ListItem { ordered: false, index: 0, spans: parse_inline_spans(text.trim()) });
         } else if line.starts_with("![") {
             flush_para(&mut para_buf, blocks);
-            let (path, alt, width) = parse_image_line(line).ok_or("Invalid image syntax")?;
-            blocks.push(Block::Image { path, alt, width, caption: None });
+            let (path, alt, width, caption) = super::markdown::parse_image_spec(line).ok_or("Invalid image syntax")?;
+            let path = std::fs::canonicalize(parent_dir.join(path))
+                .map_err(|e| format!("Cannot find image: {e}"))?;
+            if !path.is_file() { return Err("Image must be a regular local file".into()); }
+            watched.push(path.clone());
+            let path = path.to_str().ok_or("Image path is not valid UTF-8")?.to_owned();
+            blocks.push(Block::Image { path, alt, width, caption });
         } else if parse_code_fence(line).is_some() {
             flush_para(&mut para_buf, blocks);
             let lang = parse_code_fence(line).unwrap().to_string();
@@ -188,6 +197,9 @@ pub fn parse_sifr_recursive(
                 if parse_code_fence(lines[i]).is_some() && lines[i].trim().starts_with("```") && lines[i].trim().len() == 3 { break; }
                 code_lines.push(lines[i]);
                 i += 1;
+            }
+            if i >= lines.len() {
+                return Err(format!("Unclosed code fence in {}", file_path.display()));
             }
             blocks.push(Block::CodeBlock { lang, code: code_lines.join("\n") });
         } else if (line == "---" || line == "***" || line == "___" || (line.len() >= 3 && line.chars().all(|c| c == '-' || c == ' ')) || (line.len() >= 3 && line.chars().all(|c| c == '*' || c == ' '))) && line.chars().filter(|&c| c == '-' || c == '*').count() >= 3 {
@@ -217,7 +229,12 @@ pub fn parse_sifr_recursive(
                 }
                 i += 1;
             }
-            if let Some(h) = headers { blocks.push(Block::Table { headers: h, rows }); }
+            if let Some(h) = headers {
+                if h.is_empty() || rows.iter().any(|row| row.len() != h.len()) {
+                    return Err(format!("Inconsistent table column count in {}", file_path.display()));
+                }
+                blocks.push(Block::Table { headers: h, rows });
+            }
             continue;
         } else {
             if !para_buf.is_empty() { para_buf.push(' '); }

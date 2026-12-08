@@ -114,8 +114,8 @@ code {{
     font-size: 0.9em;
 }}
 pre {{
-    background: #2d2d2d;
-    color: #f8f8f2;
+    background: #f4f2ed;
+    color: #202124;
     padding: 1rem;
     border-radius: 6px;
     overflow-x: auto;
@@ -183,7 +183,7 @@ del {{
     )
 }
 
-pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>) -> String {
+pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>, anchor_paths: Option<&HashMap<String, String>>) -> String {
     let mut body = String::new();
     let mut active_list: Option<bool> = None;
     
@@ -207,6 +207,18 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
             _ => {
                 close_list(&mut active_list, &mut body);
                 match b {
+                    Block::Toc { title, entries, .. } => {
+                        body.push_str(&format!("<nav class=\"sifr-toc\" aria-label=\"{}\"><h2>{}</h2><ol>\n", esc_xml(title), esc_xml(title)));
+                        for entry in entries {
+                            let href = anchor_paths.and_then(|paths| paths.get(&entry.anchor).cloned())
+                                .unwrap_or_else(|| format!("#{}", entry.anchor));
+                            body.push_str(&format!(
+                                "<li style=\"margin-inline-start:{}em\"><a href=\"{}\">{}</a></li>\n",
+                                entry.level.saturating_sub(1), esc_xml(&href), esc_xml(&entry.title)
+                            ));
+                        }
+                        body.push_str("</ol></nav>\n");
+                    }
                     Block::Heading { level, spans, anchor } => {
                         let tag = format!("h{}", (*level).clamp(1, 5));
                         let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
@@ -232,19 +244,28 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         }
                     }
                     Block::PageBreak => body.push_str("<hr class=\"page-break\" />\n"),
-                    Block::Image { path, alt, caption, .. } => {
+                    Block::Image { path, alt, width, caption } => {
+                        let size = width.filter(|v| v.is_finite() && *v > 0.0)
+                            .map(|v| format!(" style=\"width:{v}pt\"")).unwrap_or_default();
                         body.push_str(&format!(
-                            "<figure><img src=\"{}\" alt=\"{}\" />{}</figure>\n",
+                            "<figure><img src=\"{}\" alt=\"{}\"{size} />{}</figure>\n",
                             esc_xml(path),
                             esc_xml(alt),
                             caption.as_ref().map(|c| format!("<figcaption>{}</figcaption>", esc_xml(c))).unwrap_or_default()
                         ));
                     }
                     Block::CodeBlock { lang, code } => {
+                        let highlighted = code.split('\n').map(|line| {
+                            crate::parser::highlight::highlight_line(lang, line).iter().map(|span| {
+                                let text = esc_xml(&span.text);
+                                if let Some(color) = span.foreground {
+                                    format!("<span style=\"color:{}\">{text}</span>", rgb_hex(color))
+                                } else { text }
+                            }).collect::<Vec<_>>().join("")
+                        }).collect::<Vec<_>>().join("\n");
                         body.push_str(&format!(
                             "<pre><code class=\"language-{}\">{}</code></pre>\n",
-                            esc_xml(lang),
-                            esc_xml(code)
+                            esc_xml(lang), highlighted
                         ));
                     }
                     Block::Table { headers, rows } => {
@@ -290,7 +311,16 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     validate_semantic_blocks(&doc.blocks, true)?;
     let rtl = doc_is_rtl(doc);
     let css = build_theme_css(&doc.theme, rtl);
-    let body = blocks_to_html_body(&doc.blocks, &doc.monsters, doc.theme.dir.as_deref());
+    use base64::Engine;
+    let mut blocks = doc.blocks.clone();
+    for block in &mut blocks {
+        if let Block::Image { path, .. } = block {
+            let asset = crate::assets::read_asset(Path::new(path))?;
+            *path = format!("data:{};base64,{}", asset.kind.media_type(),
+                base64::engine::general_purpose::STANDARD.encode(&asset.bytes));
+        }
+    }
+    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.dir.as_deref(), None);
     let lang = if rtl { "ar" } else { "en" };
     let dir = if rtl { "rtl" } else { "ltr" };
     let html = format!(

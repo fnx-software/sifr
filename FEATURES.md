@@ -7,7 +7,7 @@
 - CLI delegates to the shared library parser, layout and renderers.
 - Unicode first-strong direction replaces script-range heuristics.
 - Regression tests cover mixed direction, includes, data, legacy formatting and four exports.
-- Unsupported paged blocks fail explicitly rather than being silently omitted. Images in EPUB remain unsupported.
+- Unsupported paged blocks fail explicitly rather than being silently omitted. Local PNG/JPEG images are now packaged in EPUB.
 - Build and visual verification are required before marking this phase complete.
 
 ## 🟢 تم إنجازه (v0.3)
@@ -44,21 +44,21 @@
 ## 🟡 قيد التنفيذ (v0.4)
 
 ### Markdown (توسعة)
-- [ ] Images: `![alt](path)` + resize + caption
-- [ ] Links: `[text](url)` — PDF annotations + HTML `<a>`
-- [ ] Inline code: `` `code` ``
-- [ ] Code blocks: ` ```lang ` مع syntax highlighting
-- [ ] Tables: Markdown tables
-- [ ] Blockquotes: `> quote`
-- [ ] Horizontal rules: `---`
-- [ ] Strikethrough: `~~text~~`
+- [x] Local PNG/JPEG, width, caption, all four formats (verification pending)
+- [x] External HTTP/HTTPS/mailto PDF annotations and HTML/EPUB links (verification pending)
+- [x] Inline code (monospace paged and semantic; CI pending): `` `code` ``
+- [x] Code blocks: basic lexical highlighting for common languages, preserved indentation (verification pending; full grammar deferred)
+- [x] Tables: equal-width paged columns, wrapped cells, atomic rows, repeated headers, RTL order (CI pending)
+- [x] Blockquotes: `> quote` (paged and semantic; CI pending)
+- [x] Horizontal rules: `---` (paged and semantic; CI pending)
+- [x] Strikethrough: semantic/paged glyph-range decoration (verification pending)
 
 ### التوثيق
 - [x] `FEATURES.md` — هذا الملف
 - [x] `README.md`
-- [ ] `docs/syntax.md` — مرجع صيغة Sifr
-- [ ] `docs/theme.md` — مرجع الثيم
-- [ ] `docs/components.md` — دليل المكونات (قريباً)
+- [x] `docs/syntax.md` — مرجع صيغة Sifr
+- [x] `docs/theme.md` — مرجع الثيم
+- [x] `docs/components.md` — دليل المكونات (قريباً)
 
 ---
 
@@ -84,7 +84,7 @@
 - [ ] Font fallback chains
 
 ### References
-- [ ] Table of Contents (TOC) تلقائي
+- [x] Table of Contents: actual paged references, semantic heading links (CI pending)
 - [x] Basic automatic PDF/PNG page numbering (34 Rust tests pass on macOS and Linux)
 - [x] Basic named heading anchors and numeric page references (PDF/PNG; verification pending)
 - [ ] Footnotes
@@ -172,3 +172,12 @@
 - [x] Preserve semantic heading IDs in HTML/EPUB; reject fixed page references there.
 - [x] Conservative full-layout fallback for references in watch mode.
 - [ ] Verify CI, actual exports, and reference-driven pagination parity.
+
+## v0.4 document blocks
+
+- [x] Paged table, quote, rule and code rendering; strict table/fence validation; cross-format example tests.
+- [x] Paged Markdown and local raster assets, links, decorations and code highlighting pass Linux Rust CI at ed3e55f.
+- [ ] Verify complete v0.4 sample, visual QA, headers/footers and final release gates.
+- [x] Local raster assets, external PDF links, strike decorations and lexical highlighting implemented; pending CI and visual QA.
+- [x] Automatic TOC, generated IDs, actual page convergence and semantic links; validation pending.
+- [x] Running header/footer templates with title/page placeholders and alignment, tested for cache invalidation (CI pending).

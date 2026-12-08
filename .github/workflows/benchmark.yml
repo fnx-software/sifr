@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git worktree add --detach "$RUNNER_TEMP/sifr-baseline" 4f52c3618dc779deee15f74b2635326fb27872e0
+          git worktree add --detach "$RUNNER_TEMP/sifr-baseline" 2cd88f94e0f90141e84d86cdee5c86f834389371
           git -C "$RUNNER_TEMP/sifr-baseline" rev-parse HEAD
           git rev-parse HEAD
           cargo build --locked --release --manifest-path "$RUNNER_TEMP/sifr-baseline/Cargo.toml" --target-dir "$RUNNER_TEMP/target-baseline"

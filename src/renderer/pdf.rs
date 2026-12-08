@@ -4,6 +4,8 @@ use std::fs;
 use std::path::Path;
 use cosmic_text::{fontdb, Buffer, FontSystem, Metrics};
 use krilla::color::rgb;
+use krilla::action::LinkAction;
+use krilla::annotation::{LinkAnnotation, Target};
 use krilla::geom::{PathBuilder as PdfPathBuilder, Point};
 use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
@@ -69,6 +71,7 @@ fn batch_end(glyphs: &[PositionedGlyph], text: &str, start: usize) -> usize {
         if !simple_cluster(next, text)
             || previous.font_id != next.font_id
             || previous.font_size != next.font_size
+            || previous.color != next.color
             || previous.y != next.y
             || previous.end != next.start
             || next.x < previous.x
@@ -102,10 +105,32 @@ fn export_pdf(
     for page_cmds in pages {
         let settings = PageSettings::from_wh(page_w, page_h).ok_or("Invalid page dimensions")?;
         let mut pdf_page = document.start_page_with(settings);
+        let mut annotations = Vec::new();
         let mut surface = pdf_page.surface();
         
         for cmd in page_cmds {
             match cmd {
+                DrawCmd::Link { x, y, w, h, url } => {
+                    if super::super::layout::safe_external_link(url) {
+                        if let Some(rect) = krilla::geom::Rect::from_xywh(*x, *y, *w, *h) {
+                            annotations.push(LinkAnnotation::new(rect,
+                                Target::Action(LinkAction::new(url.clone()).into())));
+                        }
+                    }
+                }
+                DrawCmd::Image { asset, x, y, w, h } => {
+                    use krilla::geom::{Size, Transform};
+                    use krilla::image::Image;
+                    let data = asset.bytes.to_vec().into();
+                    let image = match asset.kind {
+                        crate::assets::ImageKind::Png => Image::from_png(data, true),
+                        crate::assets::ImageKind::Jpeg => Image::from_jpeg(data, true),
+                    }?;
+                    let size = Size::from_wh(*w, *h).ok_or("Invalid image size")?;
+                    surface.push_transform(&Transform::from_translate(*x, *y));
+                    surface.draw_image(image, size);
+                    surface.pop();
+                }
                 DrawCmd::Rect { x, y, w, h, color } => {
                     let mut pb = PdfPathBuilder::new();
                     pb.move_to(*x, *y);
@@ -164,6 +189,7 @@ fn export_pdf(
                                     glyph_id: g.glyph_id,
                                     start,
                                     end,
+                                    color: g.color_opt.map(|c| [c.r(), c.g(), c.b()]).unwrap_or(*color),
                                 });
                             }
                         }
@@ -174,11 +200,19 @@ fn export_pdf(
                         opacity: NormalizedF32::ONE,
                         rule: Default::default(),
                     }));
+                    let mut active_color = *color;
                     let mut index = 0;
                     while index < positioned.len() {
                         let end = batch_end(&positioned, &line_text_owned, index);
                         let batch = &positioned[index..end];
                         let first = &batch[0];
+                        if first.color != active_color {
+                            active_color = first.color;
+                            surface.set_fill(Some(Fill {
+                                paint: rgb::Color::new(active_color[0], active_color[1], active_color[2]).into(),
+                                opacity: NormalizedF32::ONE, rule: Default::default(),
+                            }));
+                        }
                         let pdf_font = get_or_load_pdf_font(font_system, pdf_font_cache, first.font_id)
                             .ok_or_else(|| format!("Unable to embed PDF font {:?}", first.font_id))?;
 
@@ -219,6 +253,7 @@ fn export_pdf(
             }
         }
         surface.finish();
+        for annotation in annotations { pdf_page.add_annotation(annotation.into()); }
         pdf_page.finish();
     }
     
@@ -244,6 +279,7 @@ mod tests {
             glyph_id: 1,
             start,
             end,
+            color: [0; 3],
         }
     }
 
