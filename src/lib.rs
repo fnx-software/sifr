@@ -7,7 +7,7 @@ pub mod layout;
 pub mod plugin;
 pub mod utils;
 
-pub use cli::{Cli, Commands, OutputFormat};
+pub use cli::{Cli, Commands, OutputFormat, PreviewFormat};
 pub use parser::{Block, RichSpan, LoadedDoc};
 pub use theme::Theme;
 pub use plugin::PluginRegistry;

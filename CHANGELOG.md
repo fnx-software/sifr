@@ -1,0 +1,14 @@
+# Changelog
+
+## 1.0.0-rc.1 — candidate, not stable release
+
+- P0: unified engine, Unicode first-strong direction, bounded shaping/width cache, adaptive line fitting, representative PDF parity and incremental layout.
+- v0.4: Markdown extensions, local raster assets, tables, quotes, lexical code highlighting, links, page numbering, TOC and page references.
+- v0.5: columns, bounded local floats, rich-text grid, marginalia, positioned text, paragraph direction, basic widow control, declarative TOML components.
+- v0.6: publication metadata, custom trim/bleed, crop marks, full-bleed artwork, PDF outlines/internal links, independent PDF/EPUB checks.
+- v0.7: disclosures, bar charts, local live HTML preview.
+- v0.8: exclusive staged outputs and dependency protection, linked endnotes, manually curated subject index, live PDF preview.
+- v0.9: editable native OOXML DOCX and keyboard-operable CSS/radio tab groups.
+- RC: format-specific real-export check, consistent package version, cross-platform release-candidate build and checksum workflow.
+
+This candidate retains the existing declarative syntax. It is not a promise of complete Markdown, CSS, typography, PDF/X or desktop-publishing parity. See docs/release.md for remaining gates and explicit format limitations.

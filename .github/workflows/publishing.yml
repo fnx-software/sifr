@@ -54,3 +54,5 @@ jobs:
           epubcheck example/interactive.epub
           target/release/sifr compile example/book-apparatus.sifr -f epub
           epubcheck example/book-apparatus.epub
+          target/release/sifr compile example/tabs.sifr -f epub
+          epubcheck example/tabs.epub

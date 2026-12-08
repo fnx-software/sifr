@@ -1380,3 +1380,21 @@ fn tab_sets_have_unique_native_controls_and_static_fallbacks() {
     let invalid = f.write("invalid.sifr", "@tabs[title=Invalid,selected=3]\n@tab[label=A,text=Alpha]\n@tab[label=B,text=Beta]\n@endtabs\n");
     assert!(load_document(&invalid, &PluginRegistry::new()).is_err());
 }
+
+
+#[test]
+fn check_command_renders_selected_formats_without_publishing_files() {
+    let f = Fixture::new();
+    let source = f.write("check.sifr", "# Verification\nمرحبا بالعالم.\n");
+    for format in ["pdf","png","html","epub","docx"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_sifr")).arg("check").arg(&source)
+            .args(["-f", format]).output().unwrap();
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+    }
+    assert_eq!(fs::read_dir(&f.0).unwrap().count(), 1);
+    let bad = f.write("bad.sifr", "# Missing\n@include(missing.sifr)\n");
+    let result = Command::new(env!("CARGO_BIN_EXE_sifr")).arg("check").arg(bad)
+        .args(["-f","pdf"]).output().unwrap();
+    assert!(!result.status.success());
+    assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);
+}

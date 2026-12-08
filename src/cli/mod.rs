@@ -1,4 +1,5 @@
 mod preview;
+mod check;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use std::borrow::Cow;
@@ -16,6 +17,12 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
+    /// Validate a real export in a disposable directory; leave the project unchanged.
+    Check {
+        input: PathBuf,
+        #[arg(short, long, value_enum, default_value_t = OutputFormat::Pdf)]
+        format: OutputFormat,
+    },
     /// Serve a live, local-only HTML or paginated PDF preview.
     Preview {
         input: PathBuf,
@@ -167,7 +174,7 @@ pub fn run() {
     let startup = Instant::now();
     let cli = Cli::parse();
     let format = match &cli.command {
-        Commands::Compile { format, .. } | Commands::Watch { format, .. } => *format,
+        Commands::Compile { format, .. } | Commands::Watch { format, .. } | Commands::Check { format, .. } => *format,
         Commands::Preview { .. } => OutputFormat::Html,
     };
     let mut font_system = matches!(format, OutputFormat::Pdf | OutputFormat::Png).then(|| {
@@ -183,6 +190,18 @@ pub fn run() {
     }
     
     match cli.command {
+        Commands::Check { input, format } => {
+            let result = (|| {
+                let temporary = check::CheckDirectory::new()?;
+                let output = default_output_path(&temporary.path().join("document.sifr"), format);
+                compile_inner(&input, format, Some(&output), font_system.as_mut(), swash_cache.as_mut(), None, cli.timings)?;
+                Ok::<_, String>(())
+            })();
+            match result {
+                Ok(()) => println!("Check passed: {format:?}"),
+                Err(error) => { eprintln!("Check failed: {error}"); std::process::exit(1); }
+            }
+        }
         Commands::Preview { input, port, format } => {
             if let Err(error) = preview::serve(&input, port, format) {
                 eprintln!("Preview: {error}");

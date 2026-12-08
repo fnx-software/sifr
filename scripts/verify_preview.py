@@ -3,7 +3,8 @@
 import argparse
 import http.client
 import pathlib
-import select
+import queue
+import threading
 import subprocess
 import tempfile
 import urllib.request
@@ -27,10 +28,16 @@ def run(binary, mode):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         try:
-            ready, _, _ = select.select([process.stdout], [], [], 20)
-            if not ready:
-                raise RuntimeError("Preview failed to announce a URL")
-            announcement = process.stdout.readline().strip()
+            # select() on pipes is not supported on Windows. Read the
+            # first line in a bounded, cross-platform background reader.
+            announcements = queue.Queue(maxsize=1)
+            reader = threading.Thread(target=lambda: announcements.put(process.stdout.readline()), daemon=True)
+            reader.start()
+            try:
+                announcement = announcements.get(timeout=30).strip()
+            except queue.Empty as error:
+                raise RuntimeError("Preview failed to announce a URL") from error
+            reader.join(timeout=1)
             if not announcement.startswith("Sifr preview: http://127.0.0.1:"):
                 raise RuntimeError(f"Unexpected preview announcement: {announcement}")
             base = announcement.removeprefix("Sifr preview: ").rstrip("/")

@@ -1,6 +1,24 @@
 # Sifr — Feature Tracking
 
-> آخر تحديث: 2026-12-08 | الإصدار في Cargo: 0.3.0 | العمل نحو 0.4.0 و0.5.0
+> Candidate: 1.0.0-rc.1 | 2026-12-08. The historical checklists below record implementation milestones and may contain superseded pending statuses. The current candidate matrix and release gates take precedence.
+
+## Current candidate feature matrix
+
+| Area | Status |
+|---|---|
+| PDF / PNG / HTML / EPUB | Implemented; representative CI passed before RC |
+| Editable DOCX | 87 Rust tests and independent LibreOffice smoke passed at 049fa21 |
+| Components, columns, grids, floats, marginalia | Bounded supported subset; advanced layouts remain |
+| Page numbers, TOC, references, outlines, linked endnotes, subject index | Implemented; page-bottom footnotes absent |
+| Print geometry, trim/bleed, crop marks, raster artwork | Implemented; ordinary RGB PDF only |
+| HTML/PDF local preview | Both integration tests passed at ef302b6 |
+| Native disclosure, bar charts, tab groups | Implemented; latest tab CI pending |
+| Exclusive staged output, source protection | Verified at 970c6ac |
+| RC check command and cross-platform packaging | Added; latest CI pending |
+| PDF/X, CMYK, ICC, advanced typography, full grid and column balancing | Not implemented / incomplete |
+| LaTeX, slides, Flutter GUI, arbitrary runtime | Deferred |
+
+See docs/release.md for explicit stable release gates. No stable version/tag has been published.
 
 ## P0 stabilization (regression CI passes)
 
