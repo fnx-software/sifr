@@ -313,3 +313,22 @@ overflowing; automatic grapheme splitting is not implemented.
 
 For isolating the adaptive line-breaking change, compare against commit `bb6a46a`
 instead of `8152923`. The CI benchmark now uses that verified intermediate revision.
+
+### PDF glyph batching
+
+The PDF renderer batches adjacent single-byte printable ASCII glyphs only when
+font, font size, baseline, logical cluster adjacency and forward position agree.
+Advances come from the shaper's positioned glyphs. Complex clusters, ligatures
+and reordered Arabic glyphs retain the single-glyph path. No new dependency.
+
+CI compares the candidate to commit `621fd0c` using Poppler extracted text,
+page counts and raster differences on a representative two-page bilingual fixture:
+
+```bash
+python3 scripts/verify_pdf_parity.py --baseline /path/to/sifr-before --candidate target/release/sifr
+```
+
+The parity script requires `pdftotext` and `pdftoppm`. It normalizes extracted
+whitespace and allows a small raster rounding tolerance. It is not exhaustive
+Unicode, accessibility, or print conformance testing. Do not claim a speedup
+or full parity until the new gates pass.

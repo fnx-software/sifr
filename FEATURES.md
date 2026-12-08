@@ -140,5 +140,8 @@
 - [x] Corrected benchmark: distinct binaries, 18 Rust tests and 2 harness tests pass (bb6a46a).
 - [x] On macOS, measured 2.63x repeated PDF, 1.43x varied PDF, 3.62–4.04x HTML and 3.50–3.70x EPUB; Linux CI independently confirms speedups.
 - [x] Adaptive prefix fitting with exact candidate measurements and differential regression tests.
-- [ ] Confirm adaptive fitting CI, incremental performance gain against bb6a46a, and visual output parity.
+- [x] Adaptive fitting (621fd0c): 22 Rust tests pass, varied PDF 1.72x faster on macOS and 1.75x faster on Linux versus bb6a46a.
+- [x] Conservative PDF glyph batching and automated Poppler parity gate.
+- [ ] Confirm glyph batching tests, benchmark versus 621fd0c, and representative parity.
+- [ ] Full visual RTL and print conformance validation.
 - [ ] Compare cold and warm Cargo build profiles under equivalent conditions.
