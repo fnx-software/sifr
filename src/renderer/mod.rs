@@ -6,6 +6,7 @@ mod epub;
 mod png;
 
 pub use pdf::PdfRenderer;
+pub(crate) use pdf::render_document as render_pdf_document;
 pub use html::HtmlRenderer;
 pub(crate) use html::render_document as render_html_document;
 pub use epub::EpubRenderer;

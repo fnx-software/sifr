@@ -219,3 +219,5 @@
 - [x] v0.7 at 962d930: 79 Rust tests on macOS/Linux, actual loopback preview integration, representative PDF parity and five EPUBCheck samples passed. User PDF confirms crop marks, actual internal destination, and readable chart/accordion.
 - [~] Exclusive staged output, dependency and symlink checks at renderer boundary, all-page PNG staging and failure regressions (CI pending).
 - [~] Numbered linked endnotes with strict definitions and first-use order; subject index with actual heading page targets and EPUB chapter links (CI pending). True page-bottom footnotes and locale-aware collation remain pending.
+- [x] 970c6ac: 83 Rust tests and HTML live-preview integration pass on Linux.
+- [~] Actual paginated PDF preview with warm layout state and in-memory PDF bytes; HTML/PDF HTTP integration test (CI pending).

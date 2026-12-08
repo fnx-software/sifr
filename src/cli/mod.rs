@@ -16,11 +16,13 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Serve a live, local-only HTML preview; the source files are never served.
+    /// Serve a live, local-only HTML or paginated PDF preview.
     Preview {
         input: PathBuf,
         #[arg(long, default_value_t = 8787)]
         port: u16,
+        #[arg(short, long, value_enum, default_value_t = PreviewFormat::Html)]
+        format: PreviewFormat,
     },
     /// Compile a .sifr file to PDF, HTML, EPUB, or PNG
     Compile {
@@ -42,6 +44,9 @@ pub enum Commands {
         output: Option<PathBuf>,
     },
 }
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, ValueEnum)]
+pub enum PreviewFormat { Html, Pdf }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
@@ -172,8 +177,8 @@ pub fn run() {
     }
     
     match cli.command {
-        Commands::Preview { input, port } => {
-            if let Err(error) = preview::serve(&input, port) {
+        Commands::Preview { input, port, format } => {
+            if let Err(error) = preview::serve(&input, port, format) {
                 eprintln!("Preview: {error}");
                 std::process::exit(1);
             }
