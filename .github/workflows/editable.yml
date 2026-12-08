@@ -1,0 +1,32 @@
+name: Editable document checks
+on:
+  push:
+    branches:
+      - feat/v0.9-export-engine
+      - release/v1.0-rc
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'example/editable.sifr'
+      - 'scripts/verify_docx.py'
+      - '.github/workflows/editable.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  docx:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release
+        run: cargo build --locked --release
+      - name: Export and check editable Word package
+        run: |
+          target/release/sifr compile example/editable.sifr -f docx
+          python3 scripts/verify_docx.py example/editable.docx
+      - name: Install independent document renderer
+        run: sudo apt-get update && sudo apt-get install -y libreoffice-writer poppler-utils fonts-dejavu-core fonts-noto-core
+      - name: Verify Word package opens in LibreOffice
+        run: python3 scripts/verify_docx.py example/editable.docx --libreoffice

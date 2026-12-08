@@ -53,3 +53,6 @@ The supported language is a Markdown subset, not a CommonMark implementation. In
 ## Endnotes and subject index
 
 References `[^id]` are supported in ordinary paragraph and list text; code is literal. Define each note exactly once with `[^id]: text` on a single line. Unused definitions, missing/duplicate IDs, nested references, and repeated `@notes` are errors. Note sections lower to a chapter heading, numbered headings, and paragraphs. `@notes[title=Notes]` optionally sets its location/title. `@index[title=Index]` starts a manually curated heading-target index, `@index-entry[term=...,anchor=...]` adds a target, and `@endindex` closes it. Index links target explicit heading IDs. Page numbers are available in fixed layout only. These are bounded book features, not automatic term discovery or per-page footnotes.
+
+
+`@tabs[title=...,selected=1]` / `@tab[label=...,text=...]` / `@endtabs`: 2–8 rich-text panels, one selected in HTML; all panels expanded in PDF, PNG, EPUB and DOCX.

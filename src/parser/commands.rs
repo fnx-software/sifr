@@ -108,19 +108,21 @@ pub fn parse_sifr_recursive(
             i += 1;
             continue;
         }
-        if line.starts_with("@accordion[") || line.starts_with("@chart[") {
+        if line.starts_with("@accordion[") || line.starts_with("@chart[") || line.starts_with("@tabs[") {
             flush_para(&mut para_buf, blocks);
             let (name, raw) = line.split_once('[').ok_or("Invalid interactive directive")?;
             let raw = raw.strip_suffix(']').ok_or("Interactive settings must be on one line")?;
-            let block = if name == "@accordion" {
-                super::interactive::parse_accordion(raw)?
-            } else {
-                super::interactive::parse_chart(raw, &lines, &mut i)?
+            let block = match name {
+                "@accordion" => super::interactive::parse_accordion(raw)?,
+                "@tabs" => super::interactive::parse_tabs(raw, &lines, &mut i)?,
+                "@chart" => super::interactive::parse_chart(raw, &lines, &mut i)?,
+                _ => return Err("Unknown interactive directive".into()),
             };
             blocks.push(block);
             i += 1;
             continue;
         }
+        if line.starts_with("@tab[") || line == "@endtabs" { return Err("Tab row/end outside @tabs".into()); }
         if line.starts_with("@bar[") || line == "@endchart" {
             return Err("Chart row/end outside @chart".into());
         }

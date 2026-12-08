@@ -2,7 +2,7 @@
 //! Keep table rows atomic and repeat the header on each continuation page.
 
 use std::collections::HashMap;
-use crate::parser::{detect_rtl, AccordionSpec, BarChart, Block, FloatSide, GridSpec, PlaceSpec, RichSpan, SideNoteSpec, TocEntry};
+use crate::parser::{detect_rtl, AccordionSpec, BarChart, Block, FloatSide, GridSpec, PlaceSpec, RichSpan, SideNoteSpec, TabSet, TocEntry};
 use super::flow::{LineStyle, PageFlow};
 use super::line_break::INITIAL_HINT;
 use super::text::spans_to_tokens;
@@ -278,6 +278,17 @@ impl PageFlow<'_, '_> {
         // Print and PNG expand every accordion; no hidden content.
         self.heading(3, &[RichSpan::plain(&spec.title)])?;
         self.wrap(&spec.spans, self.line_style(&spec.spans), 0.0, 0.0, 9.0, None)?;
+        Ok(())
+    }
+
+    pub(super) fn tabs(&mut self, spec: &TabSet) -> Result<(), String> {
+        spec.validate()?;
+        self.clear_floats();
+        self.heading(3, &[RichSpan::plain(&spec.title)])?;
+        for panel in &spec.panels {
+            self.heading(4, &[RichSpan::plain(&panel.title)])?;
+            self.wrap(&panel.spans, self.line_style(&panel.spans), 0.0, 0.0, 9.0, None)?;
+        }
         Ok(())
     }
 

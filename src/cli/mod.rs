@@ -24,7 +24,7 @@ pub enum Commands {
         #[arg(short, long, value_enum, default_value_t = PreviewFormat::Html)]
         format: PreviewFormat,
     },
-    /// Compile a .sifr file to PDF, HTML, EPUB, or PNG
+    /// Compile a .sifr file to PDF, HTML, EPUB, PNG, or DOCX
     Compile {
         input: PathBuf,
         #[arg(short, long, value_enum, default_value_t = OutputFormat::Pdf)]
@@ -54,6 +54,7 @@ pub enum OutputFormat {
     Html,
     Epub,
     Png,
+    Docx,
 }
 
 use std::fs;
@@ -64,7 +65,7 @@ use cosmic_text::{FontSystem, SwashCache};
 use crate::parser::{load_document, Block};
 use crate::plugin::PluginRegistry;
 use crate::layout::{layout_pages, LayoutCache};
-use crate::renderer::{PdfRenderer, PngRenderer, HtmlRenderer, EpubRenderer, Renderer};
+use crate::renderer::{PdfRenderer, PngRenderer, HtmlRenderer, EpubRenderer, DocxRenderer, Renderer};
 
 fn default_output_path(input: &Path, format: OutputFormat) -> PathBuf {
     let ext = match format {
@@ -72,6 +73,7 @@ fn default_output_path(input: &Path, format: OutputFormat) -> PathBuf {
         OutputFormat::Html => "html",
         OutputFormat::Epub => "epub",
         OutputFormat::Png => "png",
+        OutputFormat::Docx => "docx",
     };
     input.with_extension(ext)
 }
@@ -131,6 +133,10 @@ fn compile_inner(
         OutputFormat::Epub => {
             render_start = Instant::now();
             EpubRenderer::render(&doc, &out_path)?;
+        }
+        OutputFormat::Docx => {
+            render_start = Instant::now();
+            DocxRenderer::render(&doc, &out_path)?;
         }
     }
     let render = render_start.elapsed();

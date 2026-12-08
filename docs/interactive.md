@@ -16,3 +16,8 @@ Run `python3 scripts/verify_preview.py target/debug/sifr` after a debug build fo
 
 
 Use `--format pdf` for fixed-layout preview using the same PDF byte renderer as compile, with warm font/layout state and retention of the last successful PDF. The PDF frame uses the browser's native viewer; HTML remains sandboxed. Direct document links can open the PDF in a separate viewer. Files are not served from disk. PDF rendering and serialization still run in full, with incremental layout where safe. Viewer behavior is browser-dependent.
+
+
+### Tabs
+
+Use `@tabs[title=Languages,selected=2]`, two to eight `@tab[label=...,text=...]` lines, and `@endtabs`. Selection is 1-based (default first). HTML uses native radio group semantics and CSS; there is no scripted WAI-ARIA tab widget or arbitrary author script. All static exports include every panel in order. Labels must be unique within a group. Nested panels and animation are not supported.

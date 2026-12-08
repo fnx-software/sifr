@@ -1306,3 +1306,77 @@ fn endnotes_validate_missing_duplicate_unused_and_unsupported_references() {
     let p = f.write("literal.sifr", "# Literal\n`[^example]`\n");
     assert!(load_document(&p, &PluginRegistry::new()).is_ok());
 }
+
+
+#[test]
+fn docx_exports_editable_bilingual_content_bookmarks_and_tables() {
+    use std::io::Read;
+    let f = Fixture::new();
+    let source = f.write("editable.sifr", include_str!("../example/editable.sifr"));
+    let output = f.0.join("editable.docx");
+    let result = compile(&source, "docx", &output);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let mut zip = zip::ZipArchive::new(fs::File::open(output).unwrap()).unwrap();
+    let mut xml = String::new();
+    zip.by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap();
+    assert!(xml.contains("دليل النشر"));
+    assert!(xml.contains("An English paragraph"));
+    assert!(xml.contains("<w:bidi w:val=\"1\"/>"));
+    assert!(xml.contains("<w:bidi w:val=\"0\"/>"));
+    assert!(xml.contains("<w:tbl>"));
+    assert!(xml.contains("<w:bookmarkStart"));
+    assert!(xml.contains("<w:hyperlink w:anchor="));
+    assert!(xml.contains("27 points"));
+    assert!(zip.by_name("word/styles.xml").is_ok());
+    assert!(zip.by_name("docProps/core.xml").is_ok());
+}
+
+#[test]
+fn docx_embeds_raster_images_and_rejects_unsupported_shape_without_data_loss() {
+    let f = Fixture::new();
+    let mut img = tiny_skia::Pixmap::new(40, 20).unwrap();
+    img.fill(tiny_skia::Color::from_rgba8(30, 80, 120, 255));
+    img.save_png(f.0.join("image.png")).unwrap();
+    let source = f.write("image.sifr", "# Illustration\n![Blue sample](image.png)\n");
+    let output = f.0.join("image.docx");
+    let result = compile(&source, "docx", &output);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let mut zip = zip::ZipArchive::new(fs::File::open(&output).unwrap()).unwrap();
+    assert!(zip.by_name("word/media/image1.png").is_ok());
+    drop(zip);
+    let before = fs::read(&output).unwrap();
+    let bad = f.write("bad.sifr", "# Unsupported\n@circle(cx=100,cy=100,r=30)\n");
+    assert!(!compile(&bad, "docx", &output).status.success());
+    assert_eq!(fs::read(&output).unwrap(), before);
+}
+
+
+#[test]
+fn tab_sets_have_unique_native_controls_and_static_fallbacks() {
+    use std::io::Read;
+    let f = Fixture::new();
+    let p = f.write("tabs.sifr", include_str!("../example/tabs.sifr"));
+    for format in ["pdf","png","html","epub","docx"] {
+        let out = f.0.join(format!("tabs.{format}"));
+        let result = compile(&p, format, &out);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            let html = fs::read_to_string(out).unwrap();
+            assert_eq!(html.matches("type=\"radio\"").count(), 5);
+            assert_eq!(html.matches(" checked/").count(), 2);
+            assert!(html.contains("name=\"sifr-tabs-1\""));
+            assert!(html.contains("name=\"sifr-tabs-2\""));
+            assert!(!html.contains("<script"));
+        } else if format == "epub" || format == "docx" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(out).unwrap()).unwrap();
+            let mut text = String::new();
+            zip.by_name(if format == "epub" { "OEBPS/chapter_1.xhtml" } else { "word/document.xml" }).unwrap().read_to_string(&mut text).unwrap();
+            for panel in ["English panel content.", "المحتوى العربي الكامل.", "Contenu français.", "Second detail."] {
+                assert!(text.contains(panel), "{format}: {panel}");
+            }
+            assert!(!text.contains("type=\"radio\""));
+        }
+    }
+    let invalid = f.write("invalid.sifr", "@tabs[title=Invalid,selected=3]\n@tab[label=A,text=Alpha]\n@tab[label=B,text=Beta]\n@endtabs\n");
+    assert!(load_document(&invalid, &PluginRegistry::new()).is_err());
+}
