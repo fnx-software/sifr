@@ -30,3 +30,5 @@ python3 scripts/verify_shadows.py target/release/sifr
 ```
 
 The independent PDF check compares raw extracted text and visible colored shadow pixels in Poppler-rendered output. Actual visual review is still necessary. No new Cargo dependency is introduced.
+
+The Poppler fixture checks text-only, box-only and combined shadows separately against the unchanged source layout, so one working effect cannot mask a missing second effect. PNG reuses the same shaped high-DPI buffer for the foreground and text shadow.

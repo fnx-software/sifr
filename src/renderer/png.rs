@@ -99,10 +99,15 @@ fn export_pngs(
                 DrawCmd::RichLine { spans, x_start, x_end, y, font_size, line_height, color, rtl } => {
                     let fs_hi = font_size * scale;
                     let lh_hi = line_height * scale;
-                    if let Some(image) = shadows::text_shadow(cmd, &doc.theme, &mut buf_hi, font_system, swash_cache)? {
-                        pixmap.draw_pixmap(image.x, image.y, image.pixmap.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+                    if doc.theme.effects.text_shadow.is_some_and(|shadow| shadow.visible()) {
+                        // The shared mask pass prepares this same high-resolution
+                        // buffer, so the foreground can reuse it without reshaping.
+                        if let Some(image) = shadows::text_shadow(cmd, &doc.theme, &mut buf_hi, font_system, swash_cache)? {
+                            pixmap.draw_pixmap(image.x, image.y, image.pixmap.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+                        }
+                    } else {
+                        prepare_line(&mut buf_hi, font_system, spans, fs_hi, lh_hi, font_family, *rtl);
                     }
-                    prepare_line(&mut buf_hi, font_system, spans, fs_hi, lh_hi, font_family, *rtl);
                     let mut b_hi = buf_hi.borrow_with(font_system);
                     let line_w_hi = b_hi.layout_runs().next().map(|run| run.line_w).unwrap_or(0.0);
                     let draw_x_hi = if *rtl { (x_end * scale) - line_w_hi } else { x_start * scale };

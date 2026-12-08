@@ -22,3 +22,5 @@ This candidate retains the existing declarative syntax. It is not a promise of c
 - Correct Word-compatible logical paragraph alignment and table direction; independently verify rendered Arabic/English alignment.
 
 - Development follow-up: optional shared soft text/card shadows; adopt Rust + Tauri for Studio, retain one Rust document engine.
+
+- Consolidate the feature status matrix; retain historical milestones in Git/Actions instead of conflicting checklists. Reuse shaped PNG text for both shadow and foreground, and independently test each shadow type.
