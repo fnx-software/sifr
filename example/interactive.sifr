@@ -1,0 +1,14 @@
+@page[dir=auto,paragraph_dir=auto,page_numbers=true]
+
+# Interactive handbook
+
+@accordion[title=What is Sifr?,text=**Sifr** is a declarative document engine.,open=true]
+
+@accordion[title=المعلومات الإضافية,text=هذه المعلومات تظهر عند فتح القسم.]
+
+@chart[title=Character attributes,unit=points]
+@bar[label=Strength,value=27]
+@bar[label=Dexterity,value=10]
+@bar[label=Constitution,value=25]
+@bar[label=Intelligence,value=16]
+@endchart

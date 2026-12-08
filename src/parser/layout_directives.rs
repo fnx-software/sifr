@@ -62,7 +62,7 @@ impl GridSpec {
     }
 }
 
-fn settings(raw: &str) -> Result<Vec<(&str, &str)>, String> {
+pub(super) fn settings(raw: &str) -> Result<Vec<(&str, &str)>, String> {
     let mut seen = HashSet::new();
     let mut result = Vec::new();
     for item in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {

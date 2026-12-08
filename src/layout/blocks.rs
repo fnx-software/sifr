@@ -2,7 +2,7 @@
 //! Keep table rows atomic and repeat the header on each continuation page.
 
 use std::collections::HashMap;
-use crate::parser::{detect_rtl, Block, FloatSide, GridSpec, PlaceSpec, RichSpan, SideNoteSpec, TocEntry};
+use crate::parser::{detect_rtl, AccordionSpec, BarChart, Block, FloatSide, GridSpec, PlaceSpec, RichSpan, SideNoteSpec, TocEntry};
 use super::flow::{LineStyle, PageFlow};
 use super::line_break::INITIAL_HINT;
 use super::text::spans_to_tokens;
@@ -269,6 +269,43 @@ impl PageFlow<'_, '_> {
         }
         self.note_bottom[side] = self.y + 8.0;
         self.y = old_y;
+        Ok(())
+    }
+
+    pub(super) fn accordion(&mut self, spec: &AccordionSpec) -> Result<(), String> {
+        spec.validate()?;
+        self.clear_floats();
+        // Print and PNG expand every accordion; no hidden content.
+        self.heading(3, &[RichSpan::plain(&spec.title)])?;
+        self.wrap(&spec.spans, self.line_style(&spec.spans), 0.0, 0.0, 9.0, None)?;
+        Ok(())
+    }
+
+    pub(super) fn bar_chart(&mut self, chart: &BarChart) -> Result<(), String> {
+        chart.validate()?;
+        self.clear_floats();
+        self.heading(3, &[RichSpan::plain(&chart.title)])?;
+        let maximum = chart.maximum() as f32;
+        for row in &chart.rows {
+            let spans = vec![RichSpan::plain(format!("{} — {}", row.label, chart.displayed_value(row.value)))];
+            let style = self.line_style(&spans);
+            let width = self.column_width();
+            let lines = self.box_lines(&spans, width, style)?;
+            let bar_height = 8.0;
+            self.ensure_room(lines.len() as f32 * style.height + bar_height + 10.0)?;
+            let (left, right) = self.column_bounds();
+            for line in lines {
+                self.emit(line, left, right, style);
+                self.y += style.height;
+            }
+            self.commands.push(DrawCmd::Rect { x: left, y: self.y, w: width, h: bar_height, color: self.theme.card_bg });
+            let bar = width * row.value as f32 / maximum;
+            if bar > 0.0 {
+                let x = if self.reading_order_rtl() { right - bar } else { left };
+                self.commands.push(DrawCmd::Rect { x, y: self.y, w: bar, h: bar_height, color: self.theme.accent_color });
+            }
+            self.y += bar_height + 10.0;
+        }
         Ok(())
     }
 

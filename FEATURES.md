@@ -206,3 +206,9 @@
 - [~] Correct EPUB CSS direction and add actual PDF outlines/internal destinations; CI pending.
 - [~] Crop marks, distinct media/bleed/trim boxes and external geometry verification for proof PDFs; CI pending.
 - [~] Full-bleed local raster artwork, cover-fit crop, clipping and trim PNG parity; four-format regression added, CI pending.
+
+## v0.7 interactive documents
+
+- [~] Native HTML accordion/disclosure with expanded PDF/PNG/EPUB fallback; test added, CI pending.
+- [~] Bounded declarative bar charts, visual PDF/PNG/HTML output and EPUB data tables; CI pending.
+- [ ] Tabs, richer charts, animations, runtime, additional exporters and GUI.

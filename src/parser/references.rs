@@ -88,6 +88,7 @@ fn collect<'a>(
             Block::Blockquote(inner) => collect(inner, false, anchors, refs)?,
             Block::Place(spec) => collect_refs(&spec.spans, false, refs)?,
             Block::SideNote(spec) => collect_refs(&spec.spans, false, refs)?,
+            Block::Accordion(spec) => collect_refs(&spec.spans, false, refs)?,
             Block::Grid(grid) => {
                 for cell in &grid.cells { collect_refs(cell, false, refs)?; }
             }
