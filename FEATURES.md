@@ -252,3 +252,5 @@ See docs/release.md for explicit stable release gates. No stable version/tag has
 - [~] Reproducible release archives for identical inputs, excluding generated example artifacts; stdlib ZIP/tar regression pending.
 
 - [~] PDF mixed-direction text extraction: conservative restoration of embedded simple LTR word order, independent Poppler raw-text smoke (CI pending). General cluster mapping remains a separate gate.
+
+- [~] DOCX logical alignment and independent table direction; reproduced left-aligned Arabic in supplied DOCX, locally confirmed `start` correction, independent LibreOffice geometry regression added (CI pending).

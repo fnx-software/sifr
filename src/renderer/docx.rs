@@ -111,7 +111,9 @@ impl<'a> Builder<'a> {
 
     fn paragraph(&mut self, spans: &[RichSpan], style: &str, anchor: Option<&str>) -> Result<String, String> {
         let rtl = resolve_direction(spans, self.doc.theme.text_direction(), self.rtl);
-        let align = if rtl { "right" } else { "left" };
+        // Logical start avoids the legacy left/right mirroring behavior
+        // in Word-compatible readers when w:bidi is enabled.
+        let align = "start";
         let bidi = u8::from(rtl);
         let mut result = format!("<w:p><w:pPr><w:pStyle w:val=\"{style}\"/><w:bidi w:val=\"{bidi}\"/><w:jc w:val=\"{align}\"/></w:pPr>");
         let bookmark = anchor.and_then(|id| self.anchors.get(id)).cloned();
@@ -130,7 +132,11 @@ impl<'a> Builder<'a> {
             return Err("Invalid DOCX table geometry".into());
         }
         let width = twip(self.column_width / columns as f32).max(1);
-        let bidi = if self.rtl { "<w:bidiVisual/>" } else { "" };
+        let table_rtl = if has_header {
+            let header: Vec<_> = rows[0].iter().flatten().cloned().collect();
+            resolve_direction(&header, self.doc.theme.text_direction(), self.rtl)
+        } else { self.rtl };
+        let bidi = if table_rtl { "<w:bidiVisual/>" } else { "<w:bidiVisual w:val=\"0\"/>" };
         let mut out = format!("<w:tbl><w:tblPr>{bidi}<w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders>");
         for edge in ["top","left","bottom","right","insideH","insideV"] {
             write!(out, "<w:{edge} w:val=\"single\" w:sz=\"4\" w:color=\"D0D0D0\"/>").unwrap();

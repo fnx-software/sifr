@@ -1442,3 +1442,21 @@ fn neutral_text_inherits_document_direction_and_chart_bars_follow_labels() {
         }
     }
 }
+
+
+#[test]
+fn docx_uses_logical_start_and_independent_table_direction() {
+    use std::io::Read;
+    let f = Fixture::new();
+    let source = f.write("alignment.sifr", include_str!("../example/editable.sifr"));
+    let output = f.0.join("alignment.docx");
+    let result = compile(&source, "docx", &output);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let mut zip = zip::ZipArchive::new(fs::File::open(output).unwrap()).unwrap();
+    let mut xml = String::new();
+    zip.by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap();
+    assert!(xml.contains("<w:bidi w:val=\"1\"/><w:jc w:val=\"start\"/>"));
+    assert!(xml.contains("<w:bidi w:val=\"0\"/><w:jc w:val=\"start\"/>"));
+    assert_eq!(xml.matches("<w:bidiVisual/>").count(), 1);
+    assert_eq!(xml.matches("<w:bidiVisual w:val=\"0\"/>").count(), 1);
+}

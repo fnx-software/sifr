@@ -18,3 +18,5 @@ This candidate retains the existing declarative syntax. It is not a promise of c
 - Normalize release archive metadata and use an explicit distributable source manifest; add deterministic ZIP/tar regression tests.
 
 - Preserve logical order of simple ASCII words embedded in RTL PDF text while retaining shaped positions; add independent raw-text regression.
+
+- Correct Word-compatible logical paragraph alignment and table direction; independently verify rendered Arabic/English alignment.
