@@ -1,0 +1,22 @@
+mod pdf;
+mod html;
+mod epub;
+mod png;
+
+pub use pdf::PdfRenderer;
+pub use html::HtmlRenderer;
+pub use epub::EpubRenderer;
+pub use png::PngRenderer;
+
+use std::path::Path;
+use crate::parser::LoadedDoc;
+use crate::layout::DrawCmd;
+
+pub trait Renderer {
+    fn render(
+        doc: &LoadedDoc,
+        pages: &[Vec<DrawCmd>],
+        out_path: &Path,
+        font_system: &mut cosmic_text::FontSystem,
+    ) -> Result<(), String>;
+}

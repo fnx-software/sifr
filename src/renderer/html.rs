@@ -1,0 +1,259 @@
+use std::fs;
+use std::path::Path;
+use crate::parser::{Block, LoadedDoc, RichSpan};
+use crate::theme::Theme;
+
+pub struct HtmlRenderer;
+
+impl HtmlRenderer {
+    pub fn render(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
+        export_html(doc, out_path)
+    }
+}
+
+fn esc_xml(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn spans_to_html(spans: &[RichSpan]) -> String {
+    let mut out = String::new();
+    for sp in spans {
+        let escaped = esc_xml(&sp.text);
+        let mut s = escaped;
+        if sp.code {
+            s = format!("<code>{}</code>", s);
+        }
+        if sp.bold {
+            s = format!("<strong>{}</strong>", s);
+        }
+        if sp.italic {
+            s = format!("<em>{}</em>", s);
+        }
+        if sp.strikethrough {
+            s = format!("<del>{}</del>", s);
+        }
+        if let Some(url) = &sp.link {
+            s = format!("<a href=\"{}\">{}</a>", esc_xml(url), s);
+        }
+        out.push_str(&s);
+    }
+    out
+}
+
+fn rgb_hex(c: [u8; 3]) -> String {
+    format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
+
+fn doc_is_rtl(doc: &LoadedDoc) -> bool {
+    if let Some(d) = doc.theme.dir.as_deref() {
+        return d.eq_ignore_ascii_case("rtl");
+    }
+    doc.blocks.iter().any(|b| match b {
+        Block::Heading { spans, .. } | Block::Paragraph(spans) | Block::ListItem { spans, .. } => {
+            crate::parser::markdown::detect_rtl(spans, None)
+        }
+        _ => false,
+    })
+}
+
+fn build_theme_css(theme: &Theme, rtl: bool) -> String {
+    let font = theme.font_family.as_deref().unwrap_or("sans-serif");
+    let dir = if rtl { "rtl" } else { "ltr" };
+    format!(
+        r#"body {{
+    direction: {dir};
+    font-family: "{font}", "Amiri", "Noto Naskh Arabic", sans-serif;
+    background: {bg};
+    color: {fg};
+    margin: 0;
+    padding: 2rem 1rem;
+    line-height: 1.7;
+}}
+.book-page {{ max-width: 740px; margin: 0 auto; }}
+h1 {{ color: {acc}; border-bottom: 2px solid {acc}; padding-bottom: 0.35rem; }}
+h2, h5 {{ color: {acc}; }}
+code {{
+    background: rgba(0,0,0,0.06);
+    padding: 0.15em 0.4em;
+    border-radius: 3px;
+    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-size: 0.9em;
+}}
+pre {{
+    background: #2d2d2d;
+    color: #f8f8f2;
+    padding: 1rem;
+    border-radius: 6px;
+    overflow-x: auto;
+    direction: ltr;
+    text-align: left;
+}}
+pre code {{
+    background: transparent;
+    padding: 0;
+    color: inherit;
+}}
+blockquote {{
+    border-inline-start: 4px solid {acc};
+    margin: 1rem 0;
+    padding: 0.5rem 1rem;
+    background: rgba(0,0,0,0.03);
+    font-style: italic;
+}}
+hr {{
+    border: 0;
+    border-top: 1px solid {acc};
+    margin: 2rem 0;
+    opacity: 0.4;
+}}
+table {{
+    border-collapse: collapse;
+    margin: 1rem 0;
+    width: 100%;
+}}
+th, td {{
+    border: 1px solid rgba(0,0,0,0.15);
+    padding: 0.5rem 0.75rem;
+    text-align: start;
+}}
+th {{
+    background: {card};
+    font-weight: bold;
+}}
+figure {{
+    margin: 1.5rem 0;
+    text-align: center;
+}}
+figure img {{
+    max-width: 100%;
+    height: auto;
+}}
+figcaption {{
+    font-size: 0.9em;
+    color: #666;
+    margin-top: 0.5rem;
+}}
+a {{
+    color: {acc};
+    text-decoration: underline;
+}}
+del {{
+    opacity: 0.6;
+}}
+"#,
+        bg = rgb_hex(theme.page_bg),
+        fg = rgb_hex(theme.text_color),
+        acc = rgb_hex(theme.accent_color),
+        card = rgb_hex(theme.card_bg),
+    )
+}
+
+fn blocks_to_html_body(blocks: &[Block], forced_dir: Option<&str>) -> String {
+    let mut body = String::new();
+    let mut active_list: Option<bool> = None;
+    
+    let close_list = |active: &mut Option<bool>, out: &mut String| {
+        if let Some(ordered) = active.take() {
+            out.push_str(if ordered { "</ol>\n" } else { "</ul>\n" });
+        }
+    };
+    
+    for b in blocks {
+        match b {
+            Block::ListItem { ordered, spans, .. } => {
+                if active_list != Some(*ordered) {
+                    close_list(&mut active_list, &mut body);
+                    body.push_str(if *ordered { "<ol>\n" } else { "<ul>\n" });
+                    active_list = Some(*ordered);
+                }
+                let dir_attr = if crate::parser::markdown::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
+                body.push_str(&format!("  <li{dir_attr}>{}</li>\n", spans_to_html(spans)));
+            }
+            _ => {
+                close_list(&mut active_list, &mut body);
+                match b {
+                    Block::Heading { level, spans } => {
+                        let tag = format!("h{}", (*level).clamp(1, 5));
+                        let dir_attr = if crate::parser::markdown::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
+                        body.push_str(&format!("<{tag}{dir_attr}>{}</{tag}>\n", spans_to_html(spans)));
+                    }
+                    Block::Paragraph(spans) => {
+                        let dir_attr = if crate::parser::markdown::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
+                        body.push_str(&format!("<p{dir_attr}>{}</p>\n", spans_to_html(spans)));
+                    }
+                    Block::Circle { r, .. } => {
+                        let d = (r * 2.0) as u32;
+                        body.push_str(&format!(
+                            "<div class=\"shape-circle\" style=\"width:{d}px;height:{d}px;\"></div>\n"
+                        ));
+                    }
+                    Block::PageBreak => body.push_str("<hr class=\"page-break\" />\n"),
+                    Block::Image { path, alt, caption, .. } => {
+                        body.push_str(&format!(
+                            "<figure><img src=\"{}\" alt=\"{}\" />{}</figure>\n",
+                            esc_xml(path),
+                            esc_xml(alt),
+                            caption.as_ref().map(|c| format!("<figcaption>{}</figcaption>", esc_xml(c))).unwrap_or_default()
+                        ));
+                    }
+                    Block::CodeBlock { lang, code } => {
+                        body.push_str(&format!(
+                            "<pre><code class=\"language-{}\">{}</code></pre>\n",
+                            esc_xml(lang),
+                            esc_xml(code)
+                        ));
+                    }
+                    Block::Table { headers, rows } => {
+                        body.push_str("<table>\n<thead><tr>\n");
+                        for h in headers {
+                            body.push_str(&format!("  <th>{}</th>\n", spans_to_html(h)));
+                        }
+                        body.push_str("</tr></thead>\n<tbody>\n");
+                        for row in rows {
+                            body.push_str("<tr>\n");
+                            for cell in row {
+                                body.push_str(&format!("  <td>{}</td>\n", spans_to_html(cell)));
+                            }
+                            body.push_str("</tr>\n");
+                        }
+                        body.push_str("</tbody></table>\n");
+                    }
+                    Block::Blockquote(inner) => {
+                        body.push_str("<blockquote>\n");
+                        for b in inner {
+                            if let Block::Paragraph(spans) = b {
+                                body.push_str(&format!("  <p>{}</p>\n", spans_to_html(spans)));
+                            }
+                        }
+                        body.push_str("</blockquote>\n");
+                    }
+                    Block::HorizontalRule => {
+                        body.push_str("<hr />\n");
+                    }
+                    Block::PluginBlock { plugin_name, data } => {
+                        // TODO: Implement plugin rendering
+                    }
+                    Block::ListItem { .. } => {}
+                }
+            }
+        }
+    }
+    close_list(&mut active_list, &mut body);
+    body
+}
+
+fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
+    let rtl = doc_is_rtl(doc);
+    let css = build_theme_css(&doc.theme, rtl);
+    let body = blocks_to_html_body(&doc.blocks, doc.theme.dir.as_deref());
+    let lang = if rtl { "ar" } else { "en" };
+    let dir = if rtl { "rtl" } else { "ltr" };
+    let html = format!(
+        "<!DOCTYPE html>\n<html lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\" />\n<title>{}</title>\n<style>\n{css}</style>\n</head>\n<body>\n<main class=\"book-page\">\n{body}</main>\n</body>\n</html>\n",
+        esc_xml(&doc.title)
+    );
+    fs::write(out_path, html).map_err(|e| format!("Failed to write HTML: {e}"))
+}

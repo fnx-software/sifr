@@ -1,7 +1,6 @@
 use sifr::{Cli, Commands, OutputFormat, PluginRegistry};
 use clap::Parser;
 use cosmic_text::{FontSystem, SwashCache};
-use std::collections::HashMap;
 use std::path::PathBuf;
 use sifr::renderer::{PdfRenderer, HtmlRenderer, EpubRenderer, PngRenderer, Renderer};
 use sifr::parser::load_document;
@@ -18,9 +17,6 @@ fn main() {
     
     let mut swash_cache = SwashCache::new();
     let mut plugin_registry = PluginRegistry::new();
-    
-    // TODO: Load plugins here
-    // plugin_registry.load_plugin("statblock", StatBlockPlugin::new());
     
     match cli.command {
         Commands::Compile { input, format, output } => {
@@ -84,7 +80,6 @@ fn watch_mode(
     swash_cache: &mut SwashCache,
     plugin_registry: &PluginRegistry,
 ) {
-    // TODO: Implement watch mode with notify crate
     println!("👀 Watch mode not yet implemented. Use compile command.");
 }
 
