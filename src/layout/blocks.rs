@@ -2,7 +2,7 @@
 //! Keep table rows atomic and repeat the header on each continuation page.
 
 use std::collections::HashMap;
-use crate::parser::{detect_rtl, Block, RichSpan, TocEntry};
+use crate::parser::{detect_rtl, Block, GridSpec, RichSpan, TocEntry};
 use super::flow::{LineStyle, PageFlow};
 use super::line_break::INITIAL_HINT;
 use super::text::spans_to_tokens;
@@ -21,7 +21,7 @@ struct Row {
 impl PageFlow<'_, '_> {
     pub(super) fn clear_floats(&mut self) {
         for obstacle in &self.obstacles {
-            self.y = self.y.max(obstacle.cy + obstacle.r + obstacle.padding + 8.0);
+            self.y = self.y.max(obstacle.bottom() + 8.0);
         }
         // These blocks are placed below the floats. No future content needs
         // to avoid a float that ended above the current flow cursor.
@@ -199,6 +199,62 @@ impl PageFlow<'_, '_> {
         Ok(())
     }
 
+    pub(super) fn grid(&mut self, grid: &GridSpec) -> Result<(), String> {
+        grid.validate()?;
+        self.clear_floats();
+        let columns = usize::from(grid.columns);
+        let cell_width = (self.column_width() - grid.gap * (columns - 1) as f32) / columns as f32;
+        const PAD: f32 = 10.0;
+        if cell_width < 48.0 {
+            return Err("Grid cells require at least 48 points of width".into());
+        }
+        let rtl = self.reading_order_rtl();
+        let size = self.theme.font_size;
+        let height = self.theme.line_height;
+        for cells in grid.cells.chunks(columns) {
+            let mut row = Vec::new();
+            let mut max_lines = 1usize;
+            for spans in cells {
+                let style = self.line_style(spans);
+                let tokens = spans_to_tokens(spans);
+                let mut index = 0;
+                let mut hint = INITIAL_HINT;
+                let mut lines = Vec::new();
+                while index < tokens.len() {
+                    let (next, line) = self.fit(&tokens, index, cell_width - 2.0 * PAD, style, hint)
+                        .ok_or("Grid cell contains an unbreakable word wider than its text area")?;
+                    lines.push(line);
+                    hint = next - index;
+                    index = next;
+                }
+                max_lines = max_lines.max(lines.len());
+                row.push((style, lines));
+            }
+            let row_height = max_lines as f32 * height + 2.0 * PAD;
+            self.ensure_room(row_height)?;
+            let (left, _) = self.column_bounds();
+            let top = self.y;
+            for (i, (style, lines)) in row.into_iter().enumerate() {
+                let index = if rtl { columns - 1 - i } else { i };
+                let x = left + index as f32 * (cell_width + grid.gap);
+                self.commands.push(DrawCmd::Rect {
+                    x, y: top, w: cell_width, h: row_height, color: self.theme.card_bg,
+                });
+                self.commands.push(DrawCmd::Rect {
+                    x, y: top, w: cell_width, h: 1.5, color: self.theme.accent_color,
+                });
+                self.y = top + PAD;
+                for line in lines {
+                    self.emit(line, x + PAD, x + cell_width - PAD, style);
+                    self.y += height;
+                }
+            }
+            self.y = top + row_height + grid.gap;
+        }
+        self.y += size * 0.5;
+        Ok(())
+    }
+
     pub(super) fn toc(
         &mut self, title: &str, entries: &[TocEntry], pages: &HashMap<String, u64>, initial: u64,
     ) -> Result<(), String> {
@@ -236,7 +292,9 @@ impl PageFlow<'_, '_> {
             };
             self.emit(number, number_x, number_x + number_width, number_style);
             for line in lines {
-                self.emit(line, a, b, style);
+                let line_width = self.measure.measure(self.fonts, &line, style.size, style.height, style.rtl);
+                let (start, end) = if rtl { (b - line_width, b) } else { (a, a + line_width) };
+                self.emit(line, start, end, style);
                 self.y += style.height;
             }
             self.y += 4.0;

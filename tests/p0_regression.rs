@@ -762,3 +762,94 @@ fn columns_repeat_table_header_after_column_transition() {
     let rows = pages.iter().flatten().filter(|cmd| matches!(cmd, DrawCmd::RichLine { spans, .. } if plain_text(spans).starts_with("Item "))).count();
     assert_eq!(rows, 45);
 }
+
+#[test]
+fn float_shapes_and_images_stay_inside_columns_and_wrap_text() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let mut image = tiny_skia::Pixmap::new(80, 40).unwrap();
+    image.fill(tiny_skia::Color::from_rgba8(200, 30, 20, 255));
+    image.save_png(f.0.join("picture.png")).unwrap();
+    let source = "@page[columns=2, column_gap=20, dir=rtl]\n@float[side=start,width=90,height=100,pad=10]\n@lorem(80, ar)\n\n@float[shape=circle,side=end,width=70,pad=10]\n@lorem(60, ar)\n\n@float[image=picture.png,alt=Picture,side=start,width=80]\n@lorem(50, ar)\n";
+    let path = f.write("floats.sifr", source);
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.watched_files.len(), 2);
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let (w, _) = doc.theme.page_dimensions();
+    let right = w - doc.theme.margin;
+    let x = right - 90.0;
+    assert!(pages[0].iter().any(|c| matches!(c, DrawCmd::Rect { x: a, w, h, .. }
+        if (*a - x).abs() < 0.01 && *w == 90.0 && *h == 100.0)));
+    for c in &pages[0] {
+        if let DrawCmd::RichLine { x_start, x_end, y, .. } = c {
+            if *x_start >= w / 2.0 && *y < doc.theme.margin + 110.0 {
+                assert!(*x_end <= x - 10.0 + 0.01);
+            }
+        }
+    }
+    assert!(pages.iter().flatten().any(|c| matches!(c, DrawCmd::Circle { .. })));
+    assert!(pages.iter().flatten().any(|c| matches!(c, DrawCmd::Image { w, h, .. } if *w == 80.0 && *h == 40.0)));
+    for format in ["pdf", "png", "html", "epub"] {
+        let result = compile(&path, format, &f.0.join(format!("floats.{format}")));
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+    }
+}
+
+#[test]
+fn grid_rows_have_equal_card_height_and_keep_rtl_reading_order() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let path = f.write("grid.sifr", "@page[dir=rtl]\n@grid[columns=2,gap=12]\n@cell First cell\n@cell Second cell has many words and wraps when the column needs additional space in the document.\n@cell Third cell\n@endgrid\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let cards: Vec<_> = pages[0].iter().filter_map(|c| match c {
+        DrawCmd::Rect { x, y, w, h, color } if *color == doc.theme.card_bg => Some((*x,*y,*w,*h)),
+        _ => None,
+    }).collect();
+    assert_eq!(cards.len(), 3);
+    assert!(cards[0].0 > cards[1].0);
+    assert_eq!(cards[0].1, cards[1].1);
+    assert_eq!(cards[0].3, cards[1].3);
+    assert!((cards[1].0 + cards[1].2 + 12.0 - cards[0].0).abs() < 0.01);
+    assert!(cards[2].1 > cards[0].1 + cards[0].3);
+    for format in ["pdf", "png", "html", "epub"] {
+        let result = compile(&path, format, &f.0.join(format!("grid.{format}")));
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+    }
+}
+
+#[test]
+fn invalid_layout_directives_fail_explicitly() {
+    let f = Fixture::new();
+    for input in [
+        "@float[height=20,width=NaN]\nText",
+        "@float[height=20,side=left]\nText",
+        "@float[shape=circle,height=20]\nText",
+        "@float[height=20,height=30]\nText",
+        "@grid[columns=0]\n@cell A\n@endgrid\n",
+        "@grid[columns=2]\n@cell A\n",
+        "@grid[columns=2]\nText\n@endgrid\n",
+        "@grid[columns=2]\n@cell See \\ref{missing}\n@endgrid\n",
+        "@endgrid\n",
+    ] {
+        let p = f.write("invalid.sifr", input);
+        assert!(load_document(&p, &PluginRegistry::new()).is_err(), "{input}");
+    }
+}
+
+#[test]
+fn mixed_direction_toc_titles_share_logical_alignment() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let p = f.write("toc.sifr", "@toc[title=المحتويات]\n@pagebreak\n# الفصل الأول\n@pagebreak\n# Chapter Two\n");
+    let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let (width, _) = doc.theme.page_dimensions();
+    for title in ["الفصل الأول", "Chapter Two"] {
+        assert!(pages[0].iter().any(|cmd| matches!(cmd, DrawCmd::RichLine { spans, x_end, .. }
+            if plain_text(spans) == title && (*x_end - (width - doc.theme.margin)).abs() < 0.1)));
+    }
+}

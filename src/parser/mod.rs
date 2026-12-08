@@ -1,6 +1,8 @@
 mod markdown;
 pub(crate) mod highlight;
 mod commands;
+mod layout_directives;
+pub use layout_directives::{FloatShape, FloatSide, FloatSpec, GridSpec};
 mod references;
 mod toc;
 pub(crate) use toc::has_toc;
@@ -71,6 +73,8 @@ pub struct TocEntry {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
+    Float(FloatSpec),
+    Grid(GridSpec),
     Toc { title: String, depth: u8, entries: Vec<TocEntry> },
     Heading { level: u8, spans: Vec<RichSpan>, anchor: Option<String> },
     Paragraph(Vec<RichSpan>),
@@ -84,6 +88,16 @@ pub enum Block {
     Blockquote(Vec<Block>),
     HorizontalRule,
     PluginBlock { plugin_name: String, data: HashMap<String, String> },
+}
+
+impl Block {
+    pub(crate) fn local_image_path_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Image { path, .. } => Some(path),
+            Self::Float(spec) => spec.image.as_mut(),
+            _ => None,
+        }
+    }
 }
 
 pub struct LoadedDoc {
@@ -160,6 +174,8 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
     }
     for block in &blocks {
         match block {
+            Block::Float(spec) => spec.validate()?,
+            Block::Grid(spec) => spec.validate()?,
             Block::StatBlock { id } if !monsters.contains_key(id) => {
                 return Err(format!("Unknown StatBlock ID: {id}"));
             }

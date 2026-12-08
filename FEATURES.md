@@ -71,9 +71,9 @@
 - [ ] Component templates (Handlebars)
 
 ### Layout Engine
-- [ ] Grid layout (مثل CSS Grid)
-- [x] Multi-column text: 1–4 equal-width columns, reading order, repeated table headers and checkpoints (v0.5 CI pending)
-- [ ] General floats (ليس فقط دوائر)
+- [~] Grid: bounded equal-width rich-text card grids with wrapped cells and atomic rows; spans/nested blocks pending
+- [x] Multi-column text: 1–4 equal-width columns, reading order, repeated table headers and checkpoints (57 Rust tests pass on macOS/Linux)
+- [~] General floats: column-local start/end rectangle, circle and local raster image floats; arbitrary contours pending
 - [ ] Side notes / marginalia
 - [ ] Absolute positioning
 
@@ -188,3 +188,6 @@
 - [x] Column-aware paged flow, explicit page breaks, page-wide decorations, RTL/LTR order and safe incremental checkpoints (CI pending).
 - [ ] Column balancing, spanning blocks, column-aware floats, grid, marginalia, absolute positioning, declarative components, typography controls, footnotes and index.
 - [ ] Cross-format visual regression and final release gate.
+
+- [x] v0.5 columns: 57 Rust tests passed on macOS and Linux CI, benchmark and representative PDF parity passed at ecdb67e.
+- [~] New column-local floats, rich-text card grids and mixed-language TOC alignment; pending CI and visual verification.

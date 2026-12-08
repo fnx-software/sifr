@@ -460,3 +460,17 @@ Optional single-line headers/footers support `{title}` and `{page}` placeholders
 ```
 
 See [example/columns.sifr](example/columns.sifr). PDF/PNG flow across 1–4 columns in reading order, with page-wide running decorations. Tables repeat headers across column boundaries. See [theme reference](docs/theme.md) for limitations.
+
+### Column-local floats and card grids (v0.5 development)
+
+```text
+@float[shape=rect, side=start, width=100, height=120, pad=12]
+@lorem(100, ar)
+
+@grid[columns=2, gap=12]
+@cell **Strength** — 27
+@cell **Dexterity** — 10
+@endgrid
+```
+
+Float sides follow the document's reading order. Circle floats use `shape=circle` and omit height. Local image floats use `image=picture.png, alt=Illustration, width=100` with automatic aspect ratio. Floats leave at least 80pt for text, are placed without overlap, and are cleared by block-level tables, grids, code, quotes and images. Grids wrap rich-text cells, keep rows atomic across column/page transitions, and fill in reading order. HTML/EPUB use reflowable CSS float/grid approximations. See `example/floats-grid.sifr`. Arbitrary polygons, overlapping floats, grid spans and nested components are not implemented.

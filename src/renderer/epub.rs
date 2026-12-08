@@ -62,7 +62,7 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     let mut asset_paths = std::collections::HashMap::<String, String>::new();
     for (_, blocks) in &mut chapters {
         for block in blocks {
-            if let Block::Image { path, .. } = block {
+            if let Some(path) = block.local_image_path_mut() {
                 let target = if let Some(target) = asset_paths.get(path) {
                     target.clone()
                 } else {
