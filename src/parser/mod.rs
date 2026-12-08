@@ -81,6 +81,7 @@ pub struct TocEntry {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
     Component { name: String, params: HashMap<String, String> },
+    FullBleed { path: String, alt: String },
     Float(FloatSpec),
     Grid(GridSpec),
     Place(PlaceSpec),
@@ -103,7 +104,7 @@ pub enum Block {
 impl Block {
     pub(crate) fn local_image_path_mut(&mut self) -> Option<&mut String> {
         match self {
-            Self::Image { path, .. } => Some(path),
+            Self::Image { path, .. } | Self::FullBleed { path, .. } => Some(path),
             Self::Float(spec) => spec.image.as_mut(),
             _ => None,
         }

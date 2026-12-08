@@ -457,6 +457,13 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     ) -> Result<(), String> {
         match block {
             Block::Component { .. } => return Err("Component must be expanded by load_document before layout".into()),
+            Block::FullBleed { path, .. } => {
+                if self.commands.len() != 1 || self.column != 0 || self.y != self.theme.margin {
+                    return Err("Full-bleed artwork must begin an empty physical page; add @pagebreak before it".into());
+                }
+                let asset = crate::assets::read_asset(std::path::Path::new(path))?;
+                self.commands.push(DrawCmd::FullBleed { asset });
+            }
             Block::Float(spec) => self.place_float(spec)?,
             Block::Grid(spec) => self.grid(spec)?,
             Block::Place(spec) => self.place_text(spec)?,

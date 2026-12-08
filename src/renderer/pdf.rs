@@ -205,6 +205,31 @@ fn export_pdf(
                         annotations.push(LinkAnnotation::new(rect, target));
                     }
                 }
+                DrawCmd::FullBleed { asset } => {
+                    use krilla::geom::{Size, Transform};
+                    use krilla::image::Image;
+                    let w = page_w + 2.0 * bleed;
+                    let h = page_h + 2.0 * bleed;
+                    let (x, y, image_w, image_h) = crate::assets::cover_geometry(asset, -bleed, -bleed, w, h);
+                    let mut clip = PdfPathBuilder::new();
+                    clip.move_to(-bleed, -bleed);
+                    clip.line_to(page_w + bleed, -bleed);
+                    clip.line_to(page_w + bleed, page_h + bleed);
+                    clip.line_to(-bleed, page_h + bleed);
+                    clip.close();
+                    let clip = clip.finish().ok_or("Invalid artwork clipping path")?;
+                    let data = asset.bytes.to_vec().into();
+                    let image = match asset.kind {
+                        crate::assets::ImageKind::Png => Image::from_png(data, true),
+                        crate::assets::ImageKind::Jpeg => Image::from_jpeg(data, true),
+                    }?;
+                    let size = Size::from_wh(image_w, image_h).ok_or("Invalid artwork size")?;
+                    surface.push_clip_path(&clip, &krilla::paint::FillRule::default());
+                    surface.push_transform(&Transform::from_translate(x, y));
+                    surface.draw_image(image, size);
+                    surface.pop();
+                    surface.pop();
+                }
                 DrawCmd::Image { asset, x, y, w, h } => {
                     use krilla::geom::{Size, Transform};
                     use krilla::image::Image;

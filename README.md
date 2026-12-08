@@ -501,3 +501,6 @@ PDF headings now produce hierarchical bookmarks based on actual layout positions
 
 
 `crop_marks = true` in `@page` or theme TOML reserves 18pt outside bleed on each edge and draws eight crop marks. It preserves trim layout; internal and external link coordinates follow the shifted origin. `example/print-marks.sifr` is a proof sample. Use `scripts/preflight_pdf.py ... --mark-space 18` for the expanded MediaBox. These are RGB crop marks, not CMYK registration marks or PDF/X output.
+
+
+`@fullbleed[image=cover.png,alt=Cover artwork]` places a local PNG/JPEG artwork at the start of an empty physical page. The PDF image uses cover-fit cropping and clips at the bleed box (never under the crop marks). PNG uses the corresponding trim crop. HTML/EPUB preserve the artwork as an embedded figure. Subsequent text deliberately overlays the artwork; add `@pagebreak` to start ordinary body pages. Headers/footers remain enabled if configured. Restarting a watch is not needed for tracked artwork edits; image-bearing documents use full reflow.

@@ -205,3 +205,4 @@
 - [x] e85cf37: 72 Rust tests passed on macOS/Linux, representative PDF parity and physical PDF preflight passed; EPUBCheck rejected three CSS direction declarations.
 - [~] Correct EPUB CSS direction and add actual PDF outlines/internal destinations; CI pending.
 - [~] Crop marks, distinct media/bleed/trim boxes and external geometry verification for proof PDFs; CI pending.
+- [~] Full-bleed local raster artwork, cover-fit crop, clipping and trim PNG parity; four-format regression added, CI pending.

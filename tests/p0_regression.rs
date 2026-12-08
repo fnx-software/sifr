@@ -1089,3 +1089,36 @@ fn crop_marks_reserve_space_outside_bleed_without_changing_trim_layout() {
     let result = compile(&p, "pdf", &f.0.join("marks.pdf"));
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
 }
+
+
+#[test]
+fn full_bleed_artwork_is_cropped_and_preserves_all_exports() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    use std::io::Read;
+    let f = Fixture::new();
+    let mut image = tiny_skia::Pixmap::new(120, 60).unwrap();
+    image.fill(tiny_skia::Color::from_rgba8(190, 60, 30, 255));
+    image.save_png(f.0.join("art.png")).unwrap();
+    let path = f.write("cover.sifr", "@page[size=custom,page_width=432,page_height=648,bleed=9,crop_marks=true]\n@fullbleed[image=art.png,alt=Artwork]\n@pagebreak\n# Chapter\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.watched_files.len(), 2);
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 2);
+    assert!(matches!(pages[0][1], DrawCmd::FullBleed { .. }));
+    for format in ["pdf","png","html","epub"] {
+        let target = f.0.join(format!("cover.{format}"));
+        let result = compile(&path, format, &target);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "epub" {
+            let mut zip = zip::ZipArchive::new(fs::File::open(target).unwrap()).unwrap();
+            let mut chapter = String::new();
+            zip.by_name("OEBPS/chapter_1.xhtml").unwrap().read_to_string(&mut chapter).unwrap();
+            assert!(chapter.contains("class=\"sifr-fullbleed\""));
+            assert!(zip.by_name("OEBPS/images/image-1.png").is_ok());
+        }
+    }
+    let bad = f.write("bad.sifr", "# Body\n@fullbleed[image=art.png,alt=Artwork]\n");
+    let bad = load_document(&bad, &PluginRegistry::new()).unwrap();
+    assert!(layout_pages(&bad, &mut FontSystem::new()).is_err());
+}

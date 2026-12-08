@@ -39,6 +39,20 @@ fn export_pngs(
         for cmd in page_cmds {
             match cmd {
                 DrawCmd::Link { .. } | DrawCmd::Bookmark { .. } => {}
+                DrawCmd::FullBleed { asset } => {
+                    // Match the PDF crop relative to trim; the pixmap itself
+                    // clips the portions that extend beyond the trim.
+                    let bleed = doc.theme.bleed;
+                    let (x, y, w, h) = crate::assets::cover_geometry(asset, -bleed, -bleed,
+                        page_w + 2.0 * bleed, page_h + 2.0 * bleed);
+                    let image = asset.pixmap()?;
+                    let transform = Transform::from_row(
+                        w * scale / image.width() as f32, 0.0, 0.0,
+                        h * scale / image.height() as f32, x * scale, y * scale);
+                    let mut paint = tiny_skia::PixmapPaint::default();
+                    paint.quality = tiny_skia::FilterQuality::Bilinear;
+                    pixmap.draw_pixmap(0, 0, image.as_ref(), &paint, transform, None);
+                }
                 DrawCmd::Image { asset, x, y, w, h } => {
                     let image = asset.pixmap()?;
                     let transform = Transform::from_row(

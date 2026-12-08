@@ -277,6 +277,10 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         }
                     }
                     Block::PageBreak => body.push_str("<hr class=\"page-break\" />\n"),
+                    Block::FullBleed { path, alt } => {
+                        body.push_str(&format!("<figure class=\"sifr-fullbleed\"><img src=\"{}\" alt=\"{}\" /></figure>\n",
+                            esc_xml(path), esc_xml(alt)));
+                    }
                     Block::Image { path, alt, width, caption } => {
                         let size = width.filter(|v| v.is_finite() && *v > 0.0)
                             .map(|v| format!(" style=\"width:{v}pt\"")).unwrap_or_default();

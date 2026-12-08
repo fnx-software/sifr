@@ -37,3 +37,8 @@ Poppler checks page boxes and font embedding; EPUBCheck checks the EPUB package.
 ### Crop marks
 
 Enable `crop_marks=true` to reserve 18pt of media outside the bleed area. A 432×648pt trim with 9pt bleed and 18pt mark space has a 486×702pt MediaBox, an inset 450×666pt BleedBox, and the original trim inset by 27pt. The eight marks stay outside bleed; they use RGB black. PNG and reflowable formats ignore marks. Test `example/print-marks.sifr` with `--mark-space 18` in the geometry preflight script. Full-bleed artwork and color-managed production remain future work.
+
+
+### Full-bleed artwork
+
+Start an empty page with `@fullbleed[image=cover.png,alt=Cover artwork]`, then add an explicit `@pagebreak` before body content. The image preserves aspect ratio, center-crops to the bleed rectangle, and clips before the crop-mark area. The PNG preview uses the same trim crop. Text after the directive overlays the image by design. Use an appropriate high-resolution source; effective resolution, print color management, cover spine calculations and PDF/X validation are not yet enforced. The path is relative to the containing source file and tracked by watch.

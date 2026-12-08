@@ -81,7 +81,7 @@ pub fn parse_sifr_recursive(
             i += 1;
             continue;
         }
-        if line.starts_with("@float[") || line.starts_with("@grid[") || line.starts_with("@place[") || line.starts_with("@sidenote[") {
+        if line.starts_with("@float[") || line.starts_with("@grid[") || line.starts_with("@place[") || line.starts_with("@sidenote[") || line.starts_with("@fullbleed[") {
             flush_para(&mut para_buf, blocks);
             let (name, raw) = line.split_once('[').ok_or("Invalid layout directive")?;
             let raw = raw.strip_suffix(']').ok_or("Layout directive settings must be on one line")?;
@@ -90,6 +90,7 @@ pub fn parse_sifr_recursive(
                 "@grid" => super::layout_directives::parse_grid(raw, &lines, &mut i)?,
                 "@place" => super::layout_directives::parse_place(raw)?,
                 "@sidenote" => super::layout_directives::parse_sidenote(raw)?,
+                "@fullbleed" => super::layout_directives::parse_fullbleed(raw, parent_dir, watched)?,
                 _ => return Err("Unknown layout directive".into()),
             };
             blocks.push(block);

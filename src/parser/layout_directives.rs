@@ -210,3 +210,27 @@ pub(super) fn parse_sidenote(raw: &str) -> Result<Block, String> {
     spec.validate()?;
     Ok(Block::SideNote(spec))
 }
+
+
+pub(super) fn parse_fullbleed(raw: &str, parent: &Path, watched: &mut Vec<PathBuf>) -> Result<Block, String> {
+    let mut path = None;
+    let mut alt = None;
+    for (key, value) in settings(raw)? {
+        match key {
+            "image" => {
+                let canonical = std::fs::canonicalize(parent.join(value))
+                    .map_err(|e| format!("Cannot find full-bleed artwork: {e}"))?;
+                if !canonical.is_file() { return Err("Artwork must be a regular local file".into()); }
+                let name = canonical.to_str().ok_or("Invalid UTF-8 image path")?.to_owned();
+                watched.push(canonical);
+                path = Some(name);
+            }
+            "alt" => alt = Some(value.to_owned()),
+            _ => return Err(format!("Unknown full-bleed setting: {key}")),
+        }
+    }
+    Ok(Block::FullBleed {
+        path: path.ok_or("Full-bleed artwork requires image")?,
+        alt: alt.ok_or("Full-bleed artwork requires alt text")?,
+    })
+}

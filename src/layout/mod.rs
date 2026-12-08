@@ -15,6 +15,7 @@ use crate::parser::RichSpan;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DrawCmd {
+    FullBleed { asset: crate::assets::RasterAsset },
     Bookmark { anchor: Option<String>, title: String, level: u8, x: f32, y: f32 },
     Link { x: f32, y: f32, w: f32, h: f32, url: String },
     Image { asset: crate::assets::RasterAsset, x: f32, y: f32, w: f32, h: f32 },
