@@ -3,6 +3,8 @@ use cosmic_text::FontSystem;
 use crate::parser::{detect_rtl, resolve_spans, validate_references, Block, LoadedDoc, Monster, RichSpan};
 use crate::theme::{PageNumberAlign, Theme};
 use super::{CircleObstacle, DrawCmd};
+use super::obstacles::Obstacle;
+use crate::parser::{FloatSpec, FloatSide, FloatShape};
 use super::line_break::{fit_prefix, INITIAL_HINT};
 use super::text::{spans_to_tokens, tokens_to_line_spans, RichToken, WidthMeasurer};
 
@@ -23,6 +25,8 @@ pub(super) struct FlowCheckpoint {
     pub(super) finished_pages: usize,
     command_count: usize,
     y: f32,
+    column: u8,
+    note_bottom: [f32; 2],
 }
 
 pub(super) struct PageFlow<'a, 'f> {
@@ -34,9 +38,12 @@ pub(super) struct PageFlow<'a, 'f> {
     pub(super) pages: Vec<Vec<DrawCmd>>,
     pub(super) commands: Vec<DrawCmd>,
     pub(super) y: f32,
-    pub(super) obstacles: Vec<CircleObstacle>,
+    pub(super) obstacles: Vec<Obstacle>,
     anchor_pages: HashMap<String, u64>,
     title: &'a str,
+    column: u8,
+    column_rtl: bool,
+    pub(super) note_bottom: [f32; 2],
 }
 
 impl<'a, 'f> PageFlow<'a, 'f> {
@@ -46,7 +53,9 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         let mut flow = Self {
             theme, fonts, measure, width, height, pages: Vec::new(),
             commands: Vec::new(), y: theme.margin, obstacles: Vec::new(),
-            anchor_pages: HashMap::new(), title: "",
+            anchor_pages: HashMap::new(), title: "", column: 0,
+            column_rtl: theme.dir.as_deref().is_some_and(|d| d.eq_ignore_ascii_case("rtl")),
+            note_bottom: [theme.margin; 2],
         };
         flow.background();
         flow
@@ -55,6 +64,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     pub(super) fn for_document(doc: &'a LoadedDoc, fonts: &'f mut FontSystem) -> Self {
         let mut flow = Self::new(&doc.theme, fonts);
         flow.title = &doc.title;
+        flow.column_rtl = crate::parser::document_is_rtl(doc);
         flow
     }
 
@@ -62,6 +72,20 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         self.commands.push(DrawCmd::Rect {
             x: 0.0, y: 0.0, w: self.width, h: self.height, color: self.theme.page_bg,
         });
+    }
+
+    pub(super) fn reading_order_rtl(&self) -> bool { self.column_rtl }
+
+    pub(super) fn column_width(&self) -> f32 {
+        let count = f32::from(self.theme.columns);
+        (self.width - 2.0 * self.theme.margin - (count - 1.0) * self.theme.column_gap) / count
+    }
+
+    pub(super) fn column_bounds(&self) -> (f32, f32) {
+        let physical = if self.column_rtl { self.theme.columns - 1 - self.column } else { self.column };
+        let width = self.column_width();
+        let left = self.theme.margin + f32::from(physical) * (width + self.theme.column_gap);
+        (left, left + width)
     }
 
     pub(super) fn bottom(&self) -> f32 {
@@ -139,10 +163,23 @@ impl<'a, 'f> PageFlow<'a, 'f> {
 
     pub(super) fn next_page(&mut self) -> Result<(), String> {
         self.finish_page()?;
+        self.column = 0;
+        self.note_bottom = [self.theme.margin; 2];
         self.y = self.theme.margin;
         self.obstacles.clear();
         self.background();
         Ok(())
+    }
+
+    pub(super) fn advance_flow(&mut self) -> Result<(), String> {
+        if self.column + 1 < self.theme.columns {
+            self.column += 1;
+            self.y = self.theme.margin;
+            self.obstacles.clear();
+            Ok(())
+        } else {
+            self.next_page()
+        }
     }
 
     pub(super) fn ensure_room(&mut self, height: f32) -> Result<(), String> {
@@ -150,7 +187,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             return Err("Content is taller than the available page area".to_string());
         }
         if self.y + height > self.bottom() {
-            self.next_page()?;
+            self.advance_flow()?;
         }
         Ok(())
     }
@@ -159,15 +196,15 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         LineStyle {
             size: self.theme.font_size, height: self.theme.line_height,
             color: self.theme.text_color,
-            rtl: detect_rtl(spans, self.theme.dir.as_deref()),
+            rtl: detect_rtl(spans, self.theme.text_direction()),
         }
     }
 
     pub(super) fn span(&self, style: LineStyle, left_pad: f32, right_pad: f32) -> (f32, f32) {
-        let margin = self.theme.margin;
-        let (mut start, mut end) = (margin + left_pad, self.width - margin - right_pad);
+        let (left, right) = self.column_bounds();
+        let (mut start, mut end) = (left + left_pad, right - right_pad);
         for obstacle in &self.obstacles {
-            let (s, e) = obstacle.available_span(self.y, style.height, margin, self.width);
+            let (s, e) = obstacle.available_span(self.y, style.height, left, right);
             start = start.max(s + left_pad);
             end = end.min(e - right_pad);
         }
@@ -213,13 +250,28 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             let Some((next, line)) = fit else {
                 // If a float blocks the first word, advance to a usable line.
                 // If it cannot fit on a clear page, fail rather than clip it.
-                let full_width = self.width - 2.0 * self.theme.margin - left_pad - right_pad;
+                let full_width = self.column_width() - left_pad - right_pad;
                 if self.obstacles.is_empty() || self.fit(&tokens[index..index + 1], 0, full_width, style, 1).is_none() {
                     return Err("Unbreakable text is wider than the available line; split the word or reduce the font size".to_string());
                 }
                 self.y += style.height;
                 continue;
             };
+            // Keep the first or final two lines together when possible.
+            // Do not guess the next line width around an active float.
+            if self.theme.widow_control && next < tokens.len()
+                && self.y + 2.0 * style.height > self.bottom()
+                && 2.0 * style.height <= self.height - 2.0 * self.theme.margin
+                && self.obstacles.iter().all(|obstacle| obstacle.bottom() <= self.y)
+            {
+                let remaining_fits = self.fit(&tokens, next,
+                    self.column_width() - left_pad - right_pad, style, next - index)
+                    .is_some_and(|(end, _)| end == tokens.len());
+                if index == 0 || remaining_fits {
+                    self.advance_flow()?;
+                    continue;
+                }
+            }
             if index == 0 {
                 if let Some(marker) = marker {
                     let marker_style = LineStyle { color: self.theme.accent_color, ..style };
@@ -247,15 +299,18 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             _ => (0.5, 1.0, theme.accent_color),
         };
         let style = LineStyle { size: theme.font_size + size_delta, height: theme.line_height + height_delta,
-            color, rtl: detect_rtl(spans, theme.dir.as_deref()) };
+            color, rtl: detect_rtl(spans, theme.text_direction()) };
         self.ensure_room(style.height + 14.0)?;
         let bold: Vec<_> = spans.iter().map(|span| RichSpan { bold: true, ..span.clone() }).collect();
         let first_page = self.wrap(&bold, style, 0.0, 0.0, if level == 1 { 4.0 } else { 6.0 }, None)?;
         if level == 1 {
             // Avoid drawing the decoration below the page on a long heading.
             if self.y + 2.0 <= self.bottom() {
-                self.commands.push(DrawCmd::Rect { x: theme.margin, y: self.y,
-                    w: self.width - 2.0 * theme.margin, h: 2.0, color: theme.accent_color });
+                let (left, right) = self.span(style, 0.0, 0.0);
+                if right > left {
+                    self.commands.push(DrawCmd::Rect { x: left, y: self.y,
+                        w: right - left, h: 2.0, color: theme.accent_color });
+                }
             }
             self.y += 14.0;
         }
@@ -263,24 +318,69 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     }
 
     fn circle(&mut self, cx: f32, cy: f32, r: f32, pad: f32) -> Result<(), String> {
+        if self.theme.columns != 1 {
+            return Err("Page-coordinate circle floats are not supported with multiple columns yet".into());
+        }
         if !cx.is_finite() || !cy.is_finite() || !r.is_finite() || !pad.is_finite() || r <= 0.0 || pad < 0.0 {
             return Err("Invalid circle geometry".to_string());
         }
         if cy < 0.0 { self.ensure_room(2.0 * r + 10.0)?; }
         let actual = if cy < 0.0 { self.y + r + 10.0 } else { cy };
         self.commands.push(DrawCmd::Circle { cx, cy: actual, r, color: self.theme.shape_color });
-        self.obstacles.push(CircleObstacle { cx, cy: actual, r, padding: pad });
+        self.obstacles.push(Obstacle::Circle(CircleObstacle { cx, cy: actual, r, padding: pad }));
+        Ok(())
+    }
+
+    fn place_float(&mut self, spec: &FloatSpec) -> Result<(), String> {
+        spec.validate()?;
+        let available = self.column_width();
+        let width = spec.width;
+        if width + spec.padding + 80.0 > available {
+            return Err("Float must leave at least 80 points for flowing text".into());
+        }
+        let asset = spec.image.as_ref().map(|path| crate::assets::read_asset(std::path::Path::new(path))).transpose()?;
+        let height = match &asset {
+            Some(asset) => width * asset.height as f32 / asset.width as f32,
+            None => spec.height.unwrap_or(width),
+        };
+        if !height.is_finite() || height <= 0.0 {
+            return Err("Invalid float height".into());
+        }
+        // Serialize float placement rather than allowing overlapping floats.
+        self.clear_floats();
+        self.ensure_room(height + spec.padding)?;
+        let (left, right) = self.column_bounds();
+        let on_right = self.column_rtl == (spec.side == FloatSide::Start);
+        let x = if on_right { right - width } else { left };
+        let y = self.y;
+        if spec.shape == FloatShape::Circle {
+            let radius = width / 2.0;
+            self.commands.push(DrawCmd::Circle {
+                cx: x + radius, cy: y + radius, r: radius, color: self.theme.shape_color,
+            });
+            self.obstacles.push(Obstacle::Circle(CircleObstacle {
+                cx: x + radius, cy: y + radius, r: radius, padding: spec.padding,
+            }));
+        } else {
+            let command = if let Some(asset) = asset {
+                DrawCmd::Image { asset, x, y, w: width, h: height }
+            } else {
+                DrawCmd::Rect { x, y, w: width, h: height, color: self.theme.shape_color }
+            };
+            self.commands.push(command);
+            self.obstacles.push(Obstacle::Rect { x, y, w: width, h: height, padding: spec.padding });
+        }
         Ok(())
     }
 
     fn statblock(&mut self, monster: &Monster) -> Result<(), String> {
         let theme = self.theme;
         for obstacle in &self.obstacles {
-            self.y = self.y.max(obstacle.cy + obstacle.r + obstacle.padding + 16.0);
+            self.y = self.y.max(obstacle.bottom() + 16.0);
         }
         let pad = 14.0;
-        let start = theme.margin + pad;
-        let end = self.width - theme.margin - pad;
+        let width = self.column_width();
+        let text_width = width - 2.0 * pad;
         let fields = [
             (monster.name.clone(), true, false, theme.font_size + 4.0, theme.accent_color),
             (monster.kind.clone(), false, true, theme.font_size - 1.5, theme.text_color),
@@ -293,12 +393,12 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         for (text, bold, italic, size, color) in fields {
             let spans = [RichSpan { bold, italic, ..RichSpan::plain(text) }];
             let style = LineStyle { size, height: theme.line_height.max(size + 2.0),
-                color, rtl: detect_rtl(&spans, theme.dir.as_deref()) };
+                color, rtl: detect_rtl(&spans, theme.text_direction()) };
             let tokens = spans_to_tokens(&spans);
             let mut i = 0;
             let mut hint = INITIAL_HINT;
             while i < tokens.len() {
-                let Some((next, line)) = self.fit(&tokens, i, end - start, style, hint) else {
+                let Some((next, line)) = self.fit(&tokens, i, text_width, style, hint) else {
                     return Err("StatBlock contains text wider than its card".to_string());
                 };
                 total += style.height.max(24.0);
@@ -310,10 +410,11 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         let card_height = total.max(152.0);
         self.ensure_room(card_height)?;
         let top = self.y;
-        let width = self.width - 2.0 * theme.margin;
+        let (left, right) = self.column_bounds();
+        let (start, end) = (left + pad, right - pad);
         for (y, h, color) in [(top, card_height, theme.card_bg), (top, 3.5, theme.accent_color),
             (top + card_height - 3.5, 3.5, theme.accent_color)] {
-            self.commands.push(DrawCmd::Rect { x: theme.margin, y, w: width, h, color });
+            self.commands.push(DrawCmd::Rect { x: left, y, w: width, h, color });
         }
         self.y += pad;
         for (line, style) in rows {
@@ -327,7 +428,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     fn image(&mut self, path: &str, requested: Option<f32>, caption: Option<&str>) -> Result<(), String> {
         self.clear_floats();
         let asset = crate::assets::read_asset(std::path::Path::new(path))?;
-        let available = self.width - 2.0 * self.theme.margin;
+        let available = self.column_width();
         let ratio = asset.height as f32 / asset.width as f32;
         let max_height = self.height - 2.0 * self.theme.margin - 12.0;
         let requested = requested.unwrap_or(asset.width as f32);
@@ -335,8 +436,9 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         let width = requested.min(available).min(max_height / ratio);
         let height = width * ratio;
         self.ensure_room(height + 12.0)?;
+        let (left, _) = self.column_bounds();
         self.commands.push(DrawCmd::Image {
-            asset, x: (self.width - width) / 2.0, y: self.y, w: width, h: height,
+            asset, x: left + (available - width) / 2.0, y: self.y, w: width, h: height,
         });
         self.y += height + 6.0;
         if let Some(caption) = caption.filter(|s| !s.is_empty()) {
@@ -354,6 +456,11 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         &mut self, block: &Block, monsters: &HashMap<String, Monster>,
     ) -> Result<(), String> {
         match block {
+            Block::Component { .. } => return Err("Component must be expanded by load_document before layout".into()),
+            Block::Float(spec) => self.place_float(spec)?,
+            Block::Grid(spec) => self.grid(spec)?,
+            Block::Place(spec) => self.place_text(spec)?,
+            Block::SideNote(spec) => self.side_note(spec)?,
             Block::Toc { .. } => return Err("TOC requires pagination resolution".into()),
             Block::PageBreak => {
                 if self.commands.len() > 1 { self.next_page()?; }
@@ -399,6 +506,8 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             finished_pages: self.pages.len(),
             command_count: self.commands.len(),
             y: self.y,
+            column: self.column,
+            note_bottom: self.note_bottom,
         })
     }
 
@@ -407,6 +516,8 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         self.pages = pages[..checkpoint.finished_pages].to_vec();
         self.commands = pages[checkpoint.finished_pages][..checkpoint.command_count].to_vec();
         self.y = checkpoint.y;
+        self.column = checkpoint.column;
+        self.note_bottom = checkpoint.note_bottom;
         self.obstacles.clear();
     }
 

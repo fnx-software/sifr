@@ -17,3 +17,18 @@ action = "Fire breath"
 StatBlock wraps its fields and remains atomic on a page. Missing IDs and duplicate records are errors.
 
 Generic declarative component templates, custom parameter schemas, grids, and Handlebars are not implemented yet. This document describes only the built-in component.
+
+## Declarative components (v0.5 development)
+
+```toml
+[components.monster]
+columns = 2
+gap = 10.0
+cells = ["**{{name}}**", "HP: {{hp}}", "AC: {{ac}}", "_{{kind}}_"]
+
+[components.monster.defaults]
+kind = "Dragon"
+ac = "19"
+```
+
+Load with `@data(components.toml)`, then invoke `@component[monster]{name="Red Dragon",hp=256}`. Definitions are checked before rendering; missing/unknown/duplicate parameters are errors. Values are inserted as literal text, not interpreted as Markdown, executable code or nested directives. Quoted invocation values may contain commas. The supported interpolation subset is `{{parameter}}`; full Handlebars, file templates, nested components and arbitrary component layouts are not implemented. Components expand to the existing rich-text grid AST, so all four exporters and incremental layout work without separate renderers. Data changes are tracked by watch.

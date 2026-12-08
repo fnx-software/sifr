@@ -450,3 +450,39 @@ page_footer_align = "center"
 ```
 
 Optional single-line headers/footers support `{title}` and `{page}` placeholders, physical alignment, and the same 10-point font as page numbers. A custom footer replaces the default numeric footer. Both occupy the page margins and require at least 24 points; overly wide decoration text fails rather than clipping. Title/theme changes invalidate cached pages. Fixed-page decorations are ignored by HTML/EPUB.
+
+### Multi-column layout (v0.5 development)
+
+```text
+@page[columns = 2, column_gap = 20, dir = auto, page_numbers = true]
+# كتاب متعدد الأعمدة
+@lorem(350, ar)
+```
+
+See [example/columns.sifr](example/columns.sifr). PDF/PNG flow across 1–4 columns in reading order, with page-wide running decorations. Tables repeat headers across column boundaries. See [theme reference](docs/theme.md) for limitations.
+
+### Column-local floats and card grids (v0.5 development)
+
+```text
+@float[shape=rect, side=start, width=100, height=120, pad=12]
+@lorem(100, ar)
+
+@grid[columns=2, gap=12]
+@cell **Strength** — 27
+@cell **Dexterity** — 10
+@endgrid
+```
+
+Float sides follow the document's reading order. Circle floats use `shape=circle` and omit height. Local image floats use `image=picture.png, alt=Illustration, width=100` with automatic aspect ratio. Floats leave at least 80pt for text, are placed without overlap, and are cleared by block-level tables, grids, code, quotes and images. Grids wrap rich-text cells, keep rows atomic across column/page transitions, and fill in reading order. HTML/EPUB use reflowable CSS float/grid approximations. See `example/floats-grid.sifr`. Arbitrary polygons, overlapping floats, grid spans and nested components are not implemented.
+
+
+### Positioned text, marginalia and paragraph flow (v0.5 development)
+
+`@place[x=160,y=280,width=280,height=140,text=Caption]` places a rich-text overlay on the current physical page, measured in points from its top-left corner. It does not reserve flow space; overlap is intentional and the author is responsible for placement. Overflow is an error. `@sidenote[side=start,text=Note]` uses the physical margin on the logical start side, requires at least 64pt margins, stacks notes without overlap, and rejects a note that cannot fit on its current page. Semantic exports render both as in-flow asides. See `example/positioning.sifr`.
+
+`paragraph_dir = "auto"` allows per-paragraph direction independent of `dir` (document/column order). `widow_control = true` opts into keeping the first or last two lines of a flowing paragraph together when the next clear line fits; active floats and cases with insufficient capacity are excluded. It does not balance columns or remove all nearly empty final pages. Defaults preserve existing documents.
+
+
+### Reusable components
+
+`@data(components.toml)` loads reusable declarative grid definitions. `@component[monster]{name="Red Dragon",hp=256}` expands a component with checked parameters and defaults into rich-text cards. See `example/components.sifr` and [component docs](docs/components.md). This is a safe placeholder subset, not full Handlebars.

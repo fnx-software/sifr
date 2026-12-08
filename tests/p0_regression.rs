@@ -680,3 +680,298 @@ fn too_wide_page_decoration_is_not_silently_clipped() {
     let result = sifr::layout::layout_pages(&doc, &mut FontSystem::new());
     assert!(result.is_err());
 }
+
+#[test]
+fn columns_flow_in_reading_order_with_one_footer_per_page() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let fixture = Fixture::new();
+    for (dir, rtl) in [("ltr", false), ("rtl", true), ("auto", true)] {
+        let first = if rtl { "مرحبا" } else { "Start" };
+        let mut source = format!("@page[columns = 2, column_gap = 20, dir = {dir}, page_numbers = true]\n{first}\n\n");
+        for i in 0..80 { source.push_str(&format!("Entry {i:03}\n\n")); }
+        let path = fixture.write("columns.sifr", &source);
+        let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+        let (w, h) = doc.theme.page_dimensions();
+        let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+        assert!(pages.len() >= 2);
+        let mut expected = 0;
+        for page in &pages {
+            let mut footer = 0;
+            for cmd in page {
+                if let DrawCmd::RichLine { spans, x_start, x_end, y, .. } = cmd {
+                    if *y >= h - doc.theme.margin { footer += 1; continue; }
+                    assert!((*x_end <= w / 2.0 - 9.9 && *x_start >= doc.theme.margin - 0.1)
+                        || (*x_start >= w / 2.0 + 9.9 && *x_end <= w - doc.theme.margin + 0.1));
+                    let text = plain_text(spans);
+                    if text.starts_with("Entry ") {
+                        assert_eq!(text, format!("Entry {expected:03}"));
+                        expected += 1;
+                    }
+                }
+            }
+            assert_eq!(footer, 1);
+        }
+        let body: Vec<_> = pages[0].iter().filter_map(|cmd| match cmd {
+            DrawCmd::RichLine { x_start, y, .. } if *y < h - doc.theme.margin => Some(*x_start),
+            _ => None,
+        }).collect();
+        assert_eq!(body[0] > w / 2.0, rtl);
+        assert!(body.iter().any(|x| *x < w / 2.0) && body.iter().any(|x| *x > w / 2.0));
+        assert_eq!(expected, 80);
+    }
+}
+
+#[test]
+fn columns_validate_and_explicit_break_advances_physical_page() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    for settings in ["columns = 0", "columns = 5", "columns = 2, column_gap = 999", "column_gap = -1"] {
+        let path = f.write("invalid.sifr", &format!("@page[{settings}]\nText\n"));
+        assert!(load_document(&path, &PluginRegistry::new()).is_err());
+    }
+    let path = f.write("explicit.sifr", "@page[columns = 2]\nFirst\n\n@pagebreak\nSecond\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    assert_eq!(pages.len(), 2);
+    assert!(pages[1].iter().any(|cmd| matches!(cmd, DrawCmd::RichLine { spans, x_start, .. }
+        if plain_text(spans) == "Second" && *x_start == doc.theme.margin)));
+    let path = f.write("circle.sifr", "@page[columns = 2]\n@circle(cx=150,r=30)\nText\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert!(layout_pages(&doc, &mut FontSystem::new()).is_err());
+}
+
+#[test]
+fn columns_repeat_table_header_after_column_transition() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let mut input = String::from("@page[columns = 2, column_gap = 20]\n| Name | Qty |\n|---|---|\n");
+    for i in 0..45 { input.push_str(&format!("| Item {i} | 1 |\n")); }
+    let path = f.write("table.sifr", &input);
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let (w, _) = doc.theme.page_dimensions();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let headers: Vec<_> = pages[0].iter().filter_map(|cmd| match cmd {
+        DrawCmd::RichLine { spans, x_start, .. } if plain_text(spans) == "Name" => Some(*x_start),
+        _ => None,
+    }).collect();
+    assert_eq!(headers.len(), 2);
+    assert!(headers[0] < w / 2.0 && headers[1] > w / 2.0);
+    let rows = pages.iter().flatten().filter(|cmd| matches!(cmd, DrawCmd::RichLine { spans, .. } if plain_text(spans).starts_with("Item "))).count();
+    assert_eq!(rows, 45);
+}
+
+#[test]
+fn float_shapes_and_images_stay_inside_columns_and_wrap_text() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let mut image = tiny_skia::Pixmap::new(80, 40).unwrap();
+    image.fill(tiny_skia::Color::from_rgba8(200, 30, 20, 255));
+    image.save_png(f.0.join("picture.png")).unwrap();
+    let source = "@page[columns=2, column_gap=20, dir=rtl]\n@float[side=start,width=90,height=100,pad=10]\n@lorem(80, ar)\n\n@float[shape=circle,side=end,width=70,pad=10]\n@lorem(60, ar)\n\n@float[image=picture.png,alt=Picture,side=start,width=80]\n@lorem(50, ar)\n";
+    let path = f.write("floats.sifr", source);
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.watched_files.len(), 2);
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let (w, _) = doc.theme.page_dimensions();
+    let right = w - doc.theme.margin;
+    let x = right - 90.0;
+    assert!(pages[0].iter().any(|c| matches!(c, DrawCmd::Rect { x: a, w, h, .. }
+        if (*a - x).abs() < 0.01 && *w == 90.0 && *h == 100.0)));
+    for c in &pages[0] {
+        if let DrawCmd::RichLine { x_start, x_end, y, .. } = c {
+            if *x_start >= w / 2.0 && *y < doc.theme.margin + 110.0 {
+                assert!(*x_end <= x - 10.0 + 0.01);
+            }
+        }
+    }
+    assert!(pages.iter().flatten().any(|c| matches!(c, DrawCmd::Circle { .. })));
+    assert!(pages.iter().flatten().any(|c| matches!(c, DrawCmd::Image { w, h, .. } if *w == 80.0 && *h == 40.0)));
+    for format in ["pdf", "png", "html", "epub"] {
+        let result = compile(&path, format, &f.0.join(format!("floats.{format}")));
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+    }
+}
+
+#[test]
+fn grid_rows_have_equal_card_height_and_keep_rtl_reading_order() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let path = f.write("grid.sifr", "@page[dir=rtl]\n@grid[columns=2,gap=12]\n@cell First cell\n@cell Second cell has many words and wraps when the column needs additional space in the document.\n@cell Third cell\n@endgrid\n");
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let cards: Vec<_> = pages[0].iter().filter_map(|c| match c {
+        DrawCmd::Rect { x, y, w, h, color } if *color == doc.theme.card_bg => Some((*x,*y,*w,*h)),
+        _ => None,
+    }).collect();
+    assert_eq!(cards.len(), 3);
+    assert!(cards[0].0 > cards[1].0);
+    assert_eq!(cards[0].1, cards[1].1);
+    assert_eq!(cards[0].3, cards[1].3);
+    assert!((cards[1].0 + cards[1].2 + 12.0 - cards[0].0).abs() < 0.01);
+    assert!(cards[2].1 > cards[0].1 + cards[0].3);
+    for format in ["pdf", "png", "html", "epub"] {
+        let result = compile(&path, format, &f.0.join(format!("grid.{format}")));
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+    }
+}
+
+#[test]
+fn invalid_layout_directives_fail_explicitly() {
+    let f = Fixture::new();
+    for input in [
+        "@float[height=20,width=NaN]\nText",
+        "@float[height=20,side=left]\nText",
+        "@float[shape=circle,height=20]\nText",
+        "@float[height=20,height=30]\nText",
+        "@grid[columns=0]\n@cell A\n@endgrid\n",
+        "@grid[columns=2]\n@cell A\n",
+        "@grid[columns=2]\nText\n@endgrid\n",
+        "@grid[columns=2]\n@cell See \\ref{missing}\n@endgrid\n",
+        "@endgrid\n",
+    ] {
+        let p = f.write("invalid.sifr", input);
+        assert!(load_document(&p, &PluginRegistry::new()).is_err(), "{input}");
+    }
+}
+
+#[test]
+fn mixed_direction_toc_titles_share_logical_alignment() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let p = f.write("toc.sifr", "@toc[title=المحتويات]\n@pagebreak\n# الفصل الأول\n@pagebreak\n# Chapter Two\n");
+    let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let (width, _) = doc.theme.page_dimensions();
+    for title in ["الفصل الأول", "Chapter Two"] {
+        assert!(pages[0].iter().any(|cmd| matches!(cmd, DrawCmd::RichLine { spans, x_end, .. }
+            if plain_text(spans) == title && (*x_end - (width - doc.theme.margin)).abs() < 0.1)));
+    }
+}
+
+
+#[test]
+fn explicit_paragraph_direction_does_not_reverse_column_reading_order() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let p = f.write("direction.sifr", "@page[columns=2,dir=rtl,paragraph_dir=auto]\nArabic and English.\n\nمرحبا بالعالم.\n");
+    let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let (w, _) = doc.theme.page_dimensions();
+    let lines: Vec<_> = pages[0].iter().filter_map(|c| match c {
+        DrawCmd::RichLine { spans, rtl, x_start, .. } => Some((plain_text(spans), *rtl, *x_start)),
+        _ => None,
+    }).collect();
+    assert!(lines.iter().any(|(s, rtl, x)| s == "Arabic and English." && !rtl && *x > w/2.0));
+    assert!(lines.iter().any(|(s, rtl, x)| s == "مرحبا بالعالم." && *rtl && *x > w/2.0));
+}
+#[test]
+fn widow_control_avoids_single_trailing_line_when_space_allows() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let p = f.write("widow.sifr", "# Chapter\n");
+    let mut doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    doc.theme.page_size = "a5".into();
+    doc.theme.page_numbers = false;
+    doc.theme.font_size = 14.0;
+    doc.theme.line_height = 23.0;
+    doc.blocks.clear();
+    let mut fonts = FontSystem::new();
+    // Select a fixture by its real measured pagination, independent of fonts.
+    let mut found = false;
+    for words in 80..=700 {
+        doc.blocks = vec![Block::Paragraph(vec![sifr::parser::RichSpan::plain("word ".repeat(words))])];
+        let count = |pages: &[Vec<DrawCmd>]| pages.iter().map(|p| p.iter()
+            .filter(|c| matches!(c, DrawCmd::RichLine { .. })).count()).collect::<Vec<_>>();
+        let before = count(&layout_pages(&doc, &mut fonts).unwrap());
+        if before.len() == 2 && before[1] == 1 {
+            doc.theme.widow_control = true;
+            let after = count(&layout_pages(&doc, &mut fonts).unwrap());
+            assert_eq!(after.iter().sum::<usize>(), before.iter().sum::<usize>());
+            assert_eq!(after, vec![before[0]-1, 2]);
+            found = true;
+            break;
+        }
+    }
+    assert!(found, "No two-page widow fixture found");
+}
+#[test]
+fn positioned_boxes_and_sidenotes_validate_and_preserve_body_flow() {
+    use cosmic_text::FontSystem;
+    use sifr::layout::{layout_pages, DrawCmd};
+    let f = Fixture::new();
+    let p = f.write("boxes.sifr", "@page[margin=96,dir=rtl,paragraph_dir=auto]\n@place[x=20,y=650,width=120,height=70,text=Overlay]\n@sidenote[side=start,text=First note]\n@sidenote[side=start,text=Next note]\nBody text.\n");
+    let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+    let pages = layout_pages(&doc, &mut FontSystem::new()).unwrap();
+    let (w, _) = doc.theme.page_dimensions();
+    let line = |needle: &str| pages[0].iter().find_map(|c| match c {
+        DrawCmd::RichLine { spans, x_start, y, .. } if plain_text(spans) == needle => Some((*x_start,*y)),
+        _ => None
+    }).unwrap();
+    assert_eq!(line("Overlay"), (28.0, 658.0));
+    assert!(line("First note").0 > w - doc.theme.margin);
+    assert!(line("Next note").1 > line("First note").1);
+    assert_eq!(line("Body text.").1, doc.theme.margin);
+    for format in ["pdf", "png", "html", "epub"] {
+        let result = compile(&p, format, &f.0.join(format!("boxes.{format}")));
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+    }
+    for source in [
+        "@place[x=900,y=10,width=100,height=80,text=Overflow]\n",
+        "@place[x=10,y=10,width=40,height=20,text=Overflow]\n",
+        "@sidenote[side=start,text=Margin too narrow]\n",
+    ] {
+        let p = f.write("invalid.sifr", source);
+        let doc = load_document(&p, &PluginRegistry::new()).unwrap();
+        assert!(layout_pages(&doc, &mut FontSystem::new()).is_err(), "{source}");
+    }
+}
+
+
+#[test]
+fn toml_components_expand_defaults_and_literal_values_in_all_formats() {
+    let f = Fixture::new();
+    f.write("components.toml", include_str!("../example/components.toml"));
+    let source = "@data(components.toml)\n# Components\n@component[monster]{name=\"Red, Dragon\",hp=256}\n@component[monster]{name=\"**literal**\",hp=100,ac=17}\n";
+    let path = f.write("components.sifr", source);
+    let doc = load_document(&path, &PluginRegistry::new()).unwrap();
+    assert_eq!(doc.watched_files.len(), 2);
+    let grids: Vec<_> = doc.blocks.iter().filter_map(|b| match b {
+        Block::Grid(grid) => Some(grid), _ => None
+    }).collect();
+    assert_eq!(grids.len(), 2);
+    assert_eq!(plain_text(&grids[0].cells[0]), "Red, Dragon");
+    assert_eq!(plain_text(&grids[0].cells[2]), "AC: 19");
+    assert_eq!(plain_text(&grids[1].cells[0]), "**literal**");
+    for format in ["pdf","png","html","epub"] {
+        let output = f.0.join(format!("components.{format}"));
+        let result = compile(&path, format, &output);
+        assert!(result.status.success(), "{format}: {}", String::from_utf8_lossy(&result.stderr));
+        if format == "html" {
+            assert!(fs::read_to_string(output).unwrap().contains("**literal**"));
+        }
+    }
+}
+
+#[test]
+fn invalid_components_fail_with_explicit_errors() {
+    let f = Fixture::new();
+    f.write("components.toml", include_str!("../example/components.toml"));
+    for invocation in [
+        "@component[missing]{hp=256}",
+        "@component[monster]{name=Dragon}",
+        "@component[monster]{name=Dragon,hp=256,extra=1}",
+        "@component[monster]{name=Dragon,hp=256,hp=100}",
+        "@component[monster]{name=Dragon,hp=256",
+    ] {
+        let path = f.write("invalid.sifr", &format!("@data(components.toml)\n{invocation}\n"));
+        assert!(load_document(&path, &PluginRegistry::new()).is_err(), "{invocation}");
+    }
+}

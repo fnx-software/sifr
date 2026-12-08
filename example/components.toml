@@ -1,0 +1,8 @@
+[components.monster]
+columns = 2
+gap = 10.0
+cells = ["**{{name}}**", "HP: {{hp}}", "AC: {{ac}}", "_{{kind}}_"]
+
+[components.monster.defaults]
+kind = "Dragon"
+ac = "19"

@@ -24,3 +24,10 @@ Page size: a4, a5, b5, letter. Distances are points, colors are RGB triplets. Di
 ## Running page decorations
 
 `page_header` and `page_footer` are optional single-line templates (max 512 bytes). `{title}` and `{page}` expand at page finalization. `page_header_align` and `page_footer_align` select left/center/right. Custom footer replaces default page number. Margins must be at least 24 points, and overly wide decorations are errors.
+
+## Multi-column paged flow (v0.5 development)
+
+`columns = 2` selects 1–4 equal-width columns; `column_gap = 20.0` sets the gutter in points. Each column requires at least 80 points of available width. Both settings are available in `@page` and TOML. Explicit RTL/LTR or the document's first strong text determines physical column order. Flow advances through columns before creating a new page; `@pagebreak` always advances to a new physical page. Headers and footers remain page-wide, and table headers repeat at column boundaries. HTML/EPUB remain reflowable and ignore paged columns. Existing page-coordinate circle floats are rejected in multi-column mode until column-aware floats are implemented. No column balancing or spanning blocks yet.
+
+
+`paragraph_dir = "auto"` (or `ltr`, `rtl`) overrides paragraph shaping independently of document reading order. If absent, `dir` retains its prior behavior. `widow_control = true` enables two-line first/last-line protection for ordinary flow when no float obstructs the current line; it is off by default. These settings are also supported in `@page`.

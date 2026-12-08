@@ -1,0 +1,19 @@
+@page[columns=2, column_gap=20, dir=rtl, paragraph_dir=auto, widow_control=true, page_numbers=true, page_header={title}]
+# تصميم الصفحات
+
+@float[shape=rect, side=start, width=90, height=110, pad=12]
+@lorem(100, ar)
+
+@float[shape=circle, side=end, width=85, pad=10]
+@lorem(120, ar)
+
+@grid[columns=2, gap=12]
+@cell **القوة** — 27
+@cell **البراعة** — 10
+@cell **التحمل** — 25
+@cell **الذكاء** — 16
+@endgrid
+
+## Chapter Two
+
+@lorem(140, en)

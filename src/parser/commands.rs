@@ -75,6 +75,31 @@ pub fn parse_sifr_recursive(
         if line.is_empty() { flush_para(&mut para_buf, blocks); i += 1; continue; }
         if line.starts_with("//") { i += 1; continue; }
         
+        if line.starts_with("@component[") {
+            flush_para(&mut para_buf, blocks);
+            blocks.push(super::components::parse_invocation(line)?);
+            i += 1;
+            continue;
+        }
+        if line.starts_with("@float[") || line.starts_with("@grid[") || line.starts_with("@place[") || line.starts_with("@sidenote[") {
+            flush_para(&mut para_buf, blocks);
+            let (name, raw) = line.split_once('[').ok_or("Invalid layout directive")?;
+            let raw = raw.strip_suffix(']').ok_or("Layout directive settings must be on one line")?;
+            let block = match name {
+                "@float" => super::layout_directives::parse_float(raw, parent_dir, watched)?,
+                "@grid" => super::layout_directives::parse_grid(raw, &lines, &mut i)?,
+                "@place" => super::layout_directives::parse_place(raw)?,
+                "@sidenote" => super::layout_directives::parse_sidenote(raw)?,
+                _ => return Err("Unknown layout directive".into()),
+            };
+            blocks.push(block);
+            i += 1;
+            continue;
+        }
+        if line.starts_with("@cell") || line == "@endgrid" {
+            return Err("Grid cell/end outside @grid".into());
+        }
+
         if line.starts_with('@') && line.contains('[') && !line.contains(']') {
             flush_para(&mut para_buf, blocks);
             let mut combined = line.to_string();

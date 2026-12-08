@@ -99,6 +99,10 @@ pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
     line-height: 1.7;
 }}
 .book-page {{ max-width: 740px; margin: 0 auto; }}
+.sifr-float-shape {{ background: {shape}; }}
+.sifr-grid {{ clear: both; margin-block: 1em; }}
+.sifr-positioned, .sifr-sidenote {{ background: {card}; padding: 0.6em; margin-block: 0.75em; }}
+.sifr-grid-cell {{ min-width: 0; overflow-wrap: anywhere; padding: 10pt; background: {card}; border-block-start: 1.5pt solid {acc}; }}
 h1 {{ color: {acc}; border-bottom: 2px solid {acc}; padding-bottom: 0.35rem; }}
 h2, h5 {{ color: {acc}; }}
 .stat-block {{ background: {card}; border-block: 3.5px solid {acc}; padding: 1rem; margin: 1.5rem 0; clear: both; }}
@@ -229,6 +233,37 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         let dir_attr = if crate::parser::detect_rtl(spans, forced_dir) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
                         body.push_str(&format!("<p{dir_attr}>{}</p>\n", spans_to_html(spans)));
                     }
+                    Block::Component { .. } => unreachable!("semantic validation rejects unexpanded components"),
+                    Block::Float(spec) => {
+                        use crate::parser::{FloatShape, FloatSide};
+                        let side = if spec.side == FloatSide::Start { "inline-start" } else { "inline-end" };
+                        let opposite = if spec.side == FloatSide::Start { "end" } else { "start" };
+                        let style = format!("float:{side};clear:both;width:{}pt;max-width:100%;margin-inline-{opposite}:{}pt;margin-bottom:{}pt;",
+                            spec.width, spec.padding, spec.padding);
+                        if let Some(path) = &spec.image {
+                            body.push_str(&format!("<img class=\"sifr-float\" src=\"{}\" alt=\"{}\" style=\"{style}height:auto;\" />\n",
+                                esc_xml(path), esc_xml(&spec.alt)));
+                        } else {
+                            let height = spec.height.unwrap_or(spec.width);
+                            let radius = if spec.shape == FloatShape::Circle { "border-radius:50%;shape-outside:circle(50%);" } else { "" };
+                            body.push_str(&format!("<div class=\"sifr-float-shape\" aria-hidden=\"true\" style=\"{style}height:{height}pt;{radius}\"></div>\n"));
+                        }
+                    }
+                    Block::Place(spec) => {
+                        body.push_str(&format!("<aside class=\"sifr-positioned\">{}</aside>\n", spans_to_html(&spec.spans)));
+                    }
+                    Block::SideNote(spec) => {
+                        body.push_str(&format!("<aside class=\"sifr-sidenote\">{}</aside>\n", spans_to_html(&spec.spans)));
+                    }
+                    Block::Grid(grid) => {
+                        body.push_str(&format!("<div class=\"sifr-grid\" style=\"display:grid;grid-template-columns:repeat({},minmax(0,1fr));gap:{}pt;\">\n",
+                            grid.columns, grid.gap));
+                        for cell in &grid.cells {
+                            let dir = if crate::parser::detect_rtl(cell, forced_dir) { "rtl" } else { "ltr" };
+                            body.push_str(&format!("<div class=\"sifr-grid-cell\" dir=\"{dir}\">{}</div>\n", spans_to_html(cell)));
+                        }
+                        body.push_str("</div>\n");
+                    }
                     Block::Circle { r, .. } => {
                         let d = (r * 2.0) as u32;
                         body.push_str(&format!(
@@ -314,13 +349,13 @@ fn export_html(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     use base64::Engine;
     let mut blocks = doc.blocks.clone();
     for block in &mut blocks {
-        if let Block::Image { path, .. } = block {
+        if let Some(path) = block.local_image_path_mut() {
             let asset = crate::assets::read_asset(Path::new(path))?;
             *path = format!("data:{};base64,{}", asset.kind.media_type(),
                 base64::engine::general_purpose::STANDARD.encode(&asset.bytes));
         }
     }
-    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.dir.as_deref(), None);
+    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.text_direction(), None);
     let lang = if rtl { "ar" } else { "en" };
     let dir = if rtl { "rtl" } else { "ltr" };
     let html = format!(
@@ -336,6 +371,11 @@ pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> 
     }
     for block in blocks {
         match block {
+            Block::Component { .. } => return Err("Component must be expanded by load_document before export".into()),
+            Block::Float(spec) => spec.validate()?,
+            Block::Grid(spec) => spec.validate()?,
+            Block::Place(spec) => spec.validate()?,
+            Block::SideNote(spec) => spec.validate()?,
             Block::Image { .. } if !allow_images =>
                 return Err("EPUB image packaging is not supported yet".to_string()),
             Block::PluginBlock { .. } =>

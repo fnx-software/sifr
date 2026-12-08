@@ -28,12 +28,16 @@ pub struct Theme {
     pub font_family: Option<String>,
     pub page_size: String,
     pub dir: Option<String>,
+    pub paragraph_dir: Option<String>,
+    pub widow_control: bool,
     pub page_bg: [u8; 3],
     pub text_color: [u8; 3],
     pub accent_color: [u8; 3],
     pub card_bg: [u8; 3],
     pub shape_color: [u8; 3],
     pub margin: f32,
+    pub columns: u8,
+    pub column_gap: f32,
     pub font_size: f32,
     pub line_height: f32,
     pub page_numbers: bool,
@@ -51,12 +55,16 @@ impl Default for Theme {
             font_family: Some("Arial".to_string()),
             page_size: "a4".to_string(),
             dir: None,
+            paragraph_dir: None,
+            widow_control: false,
             page_bg: [255, 255, 255],
             text_color: [30, 30, 34],
             accent_color: [146, 38, 16],
             card_bg: [247, 240, 224],
             shape_color: [180, 75, 45],
             margin: 48.0,
+            columns: 1,
+            column_gap: 18.0,
             font_size: 13.5,
             line_height: 21.0,
             page_numbers: false,
@@ -78,6 +86,11 @@ impl Theme {
         {
             return Err("Invalid page margin".to_string());
         }
+        if !(1..=4).contains(&self.columns) || !self.column_gap.is_finite() || self.column_gap < 0.0
+            || (w - 2.0 * self.margin - f32::from(self.columns - 1) * self.column_gap) / f32::from(self.columns) < 80.0
+        {
+            return Err("Invalid columns or column gap: use 1 to 4 columns with at least 80 points of width each".into());
+        }
         if !self.font_size.is_finite() || self.font_size <= 2.0
             || !self.line_height.is_finite() || self.line_height < self.font_size
             || self.line_height + 30.0 > h - 2.0 * self.margin
@@ -95,7 +108,7 @@ impl Theme {
                 return Err("Header/footer templates must be a single line of at most 512 bytes".into());
             }
         }
-        if let Some(dir) = self.dir.as_deref() {
+        for dir in [self.dir.as_deref(), self.paragraph_dir.as_deref()].into_iter().flatten() {
             if !["rtl", "ltr", "auto"].iter().any(|v| dir.eq_ignore_ascii_case(v)) {
                 return Err(format!("Invalid direction: {dir}"));
             }
@@ -104,6 +117,10 @@ impl Theme {
             return Err(format!("Invalid page size: {}", self.page_size));
         }
         Ok(())
+    }
+
+    pub fn text_direction(&self) -> Option<&str> {
+        self.paragraph_dir.as_deref().or(self.dir.as_deref())
     }
 
     pub fn page_dimensions(&self) -> (f32, f32) {

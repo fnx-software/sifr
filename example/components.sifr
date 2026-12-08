@@ -1,0 +1,8 @@
+@page[dir=auto,paragraph_dir=auto,page_numbers=true]
+@data(components.toml)
+
+# Reusable components
+
+@component[monster]{name="Red Dragon",hp=256}
+
+@component[monster]{name="التنين الأزرق",hp=210,kind="تنين",ac=18}

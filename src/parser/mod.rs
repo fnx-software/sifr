@@ -1,6 +1,9 @@
 mod markdown;
 pub(crate) mod highlight;
 mod commands;
+mod components;
+mod layout_directives;
+pub use layout_directives::{FloatShape, FloatSide, FloatSpec, GridSpec, PlaceSpec, SideNoteSpec};
 mod references;
 mod toc;
 pub(crate) use toc::has_toc;
@@ -60,6 +63,8 @@ pub struct Monster {
 struct MonsterBook {
     #[serde(default)]
     monsters: HashMap<String, Monster>,
+    #[serde(default)]
+    components: HashMap<String, components::ComponentDefinition>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +76,11 @@ pub struct TocEntry {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
+    Component { name: String, params: HashMap<String, String> },
+    Float(FloatSpec),
+    Grid(GridSpec),
+    Place(PlaceSpec),
+    SideNote(SideNoteSpec),
     Toc { title: String, depth: u8, entries: Vec<TocEntry> },
     Heading { level: u8, spans: Vec<RichSpan>, anchor: Option<String> },
     Paragraph(Vec<RichSpan>),
@@ -86,12 +96,35 @@ pub enum Block {
     PluginBlock { plugin_name: String, data: HashMap<String, String> },
 }
 
+impl Block {
+    pub(crate) fn local_image_path_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Image { path, .. } => Some(path),
+            Self::Float(spec) => spec.image.as_mut(),
+            _ => None,
+        }
+    }
+}
+
 pub struct LoadedDoc {
     pub title: String,
     pub theme: Theme,
     pub monsters: HashMap<String, Monster>,
     pub blocks: Vec<Block>,
     pub watched_files: Vec<PathBuf>,
+}
+
+pub(crate) fn document_is_rtl(doc: &LoadedDoc) -> bool {
+    match doc.theme.dir.as_deref() {
+        Some(d) if d.eq_ignore_ascii_case("rtl") => return true,
+        Some(d) if d.eq_ignore_ascii_case("ltr") => return false,
+        _ => {}
+    }
+    doc.blocks.iter().find_map(|block| match block {
+        Block::Heading { spans, .. } | Block::Paragraph(spans) | Block::ListItem { spans, .. } => first_strong_direction(spans),
+        Block::StatBlock { id } => doc.monsters.get(id).and_then(|m| first_strong_direction(&[RichSpan::plain(&m.name)])),
+        _ => None,
+    }).unwrap_or(false)
 }
 
 pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Result<LoadedDoc, String> {
@@ -129,6 +162,7 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
     apply_page_kv(&mut theme, &page_overrides)?;
     theme.validate()?;
     let mut monsters = HashMap::new();
+    let mut components = HashMap::new();
     let mut loaded_data = HashSet::new();
     for path in data_paths {
         let canonical = std::fs::canonicalize(&path)
@@ -138,6 +172,12 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
             .map_err(|e| format!("Cannot read data file {}: {e}", canonical.display()))?;
         let book: MonsterBook = toml::from_str(&raw)
             .map_err(|e| format!("Invalid data file {}: {e}", canonical.display()))?;
+        for (name, definition) in book.components {
+            definition.validate(&name)?;
+            if components.insert(name.clone(), definition).is_some() {
+                return Err(format!("Duplicate component: {name}"));
+            }
+        }
         for (id, monster) in book.monsters {
             if monsters.insert(id.clone(), monster).is_some() {
                 return Err(format!("Duplicate monster ID: {id}"));
@@ -145,8 +185,18 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
         }
         watched_files.push(canonical);
     }
+    for block in &mut blocks {
+        if let Block::Component { name, params } = block {
+            let definition = components.get(name).ok_or_else(|| format!("Unknown component: {name}"))?;
+            *block = definition.expand(name, params)?;
+        }
+    }
     for block in &blocks {
         match block {
+            Block::Float(spec) => spec.validate()?,
+            Block::Grid(spec) => spec.validate()?,
+            Block::Place(spec) => spec.validate()?,
+            Block::SideNote(spec) => spec.validate()?,
             Block::StatBlock { id } if !monsters.contains_key(id) => {
                 return Err(format!("Unknown StatBlock ID: {id}"));
             }
@@ -184,7 +234,11 @@ fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) -> Result<(), St
             "size" => theme.page_size = v.clone(),
             "font" | "font_family" => theme.font_family = Some(v.clone()),
             "dir" | "direction" => theme.dir = Some(v.clone()),
+            "paragraph_dir" => theme.paragraph_dir = Some(v.clone()),
+            "widow_control" => theme.widow_control = v.parse().map_err(|_| format!("Invalid {k}: {v}"))?,
             "margin" => { theme.margin = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            "columns" => { theme.columns = v.parse::<u8>().map_err(|_| format!("Invalid {k}: {v}"))?; }
+            "column_gap" => { theme.column_gap = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
             "font_size" | "text_size" => { theme.font_size = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
             "line_height" => { theme.line_height = v.parse::<f32>().map_err(|_| format!("Invalid {k}: {v}"))?; }
             "page_numbers" => { theme.page_numbers = v.parse::<bool>().map_err(|_| format!("Invalid {k}: {v}"))?; }
