@@ -12,7 +12,7 @@ impl PageFlow<'_, '_> {
         let style=self.primitive_line_style(id,spans,theme.font_size+defaults.size_delta,
             theme.line_height+defaults.height_delta,color);
         self.ensure_room(style.height + 14.0)?;
-        let bold: Vec<_> = spans.iter().map(|span| RichSpan { bold: true, ..span.clone() }).collect();
+        let bold: Vec<_> = spans.iter().map(|span| theme.primitives.automatic_bold(span,style.color)).collect();
         let first_page = self.wrap(&bold, style, 0.0, 0.0, p.space_after.unwrap_or(defaults.space_after), None)?;
         if defaults.rule > 0.0 {
             // Avoid drawing the decoration below the page on a long heading.

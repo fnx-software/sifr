@@ -21,7 +21,8 @@ impl PageFlow<'_, '_> {
         let mut rows = Vec::new();
         let mut total = 28.0;
         for (text, bold, italic, size, color) in fields {
-            let spans = [RichSpan { bold, italic, ..RichSpan::plain(text) }];
+            let ink=theme.primitive("stat_block").color.unwrap_or(color);
+            let spans = [RichSpan { bold, italic, foreground:(!theme.primitives.0.is_empty()).then_some(ink), ..RichSpan::plain(text) }];
             let style = LineStyle { size, height: theme.line_height.max(size + 2.0),
                 color:theme.primitive("stat_block").color.unwrap_or(color), rtl: self.paragraph_rtl(&spans) };
             let tokens = spans_to_tokens(&spans);

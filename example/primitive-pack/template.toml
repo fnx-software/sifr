@@ -1,0 +1,7 @@
+schema = 1
+id = "primitive-styles"
+title = "Primitive Styles"
+description = "Independent native primitive override files with an Arabic and English handbook"
+entry = "main.sifr"
+formats = ["pdf", "png", "html", "epub", "docx"]
+files = ["main.sifr","theme.toml","primitives/heading1.toml","primitives/inline.toml","primitives/table.toml","primitives/callout.toml"]

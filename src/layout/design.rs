@@ -41,10 +41,12 @@ impl PageFlow<'_, '_> {
                     let p=self.theme.primitive(crate::primitives::heading_id(*level));
                     (style.size,style.height)=p.metrics(base_size,base_height);
                     style.color=p.color.unwrap_or(self.theme.text_color);
-                    for span in &mut spans { span.bold=true; }
+                    for span in &mut spans { *span=self.theme.primitives.automatic_bold(span,style.color); }
                 }
                 let lines=self.box_lines(&spans,width,style)?;
-                Ok(Plan{width,height:lines.len() as f32*style.height,kind:Content::Text{lines,style,align:parent.align}})
+                let id=match block {Block::Heading{level,..}=>crate::primitives::heading_id(*level),_=>"paragraph"};
+                let gap=self.theme.primitive(id).space_after.unwrap_or(0.0);
+                Ok(Plan{width,height:lines.len() as f32*style.height+gap,kind:Content::Text{lines,style,align:parent.align}})
             }
             Block::Vector(spec)=>{
                 spec.validate()?;

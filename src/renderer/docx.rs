@@ -165,8 +165,11 @@ impl<'a> Builder<'a> {
                     out.push_str("</w:tcMar>");
                 }
                 out.push_str("</w:tcPr>");
-                let spans = if header { cell.iter().map(|s| RichSpan { bold: true, ..s.clone() }).collect() } else { cell.clone() };
-                let spans=paint_spans(&spans,p.color);
+                let spans=cell.iter().map(|s| {
+                    let mut span=if header {self.doc.theme.primitives.automatic_bold(s,p.color.unwrap_or(self.doc.theme.text_color))}else{s.clone()};
+                    span.foreground=self.doc.theme.primitives.inline_color(&span).or(p.color);
+                    span
+                }).collect::<Vec<_>>();
                 out.push_str(&self.paragraph(&spans,if has_header && (p.font_size.is_some() || p.line_height.is_some()) {"TableCell"}else{"Normal"},None)?);
                 out.push_str("</w:tc>");
             }

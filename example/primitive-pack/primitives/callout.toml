@@ -1,0 +1,7 @@
+[primitives.callout]
+background = [232, 245, 232]
+border_color = [44, 110, 92]
+border_width = 1.5
+padding = 12
+space_after = 8
+color = [32, 84, 62]

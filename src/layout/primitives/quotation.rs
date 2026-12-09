@@ -22,9 +22,9 @@ impl PageFlow<'_, '_> {
                 let (next, line) = self.fit(&tokens, index, end - start, style, hint)
                     .ok_or("Blockquote contains an unbreakable word wider than its text area")?;
                 let x = if style.rtl { end + pad - border - 2.0 } else { start - pad + 2.0 };
-                self.commands.push(DrawCmd::Rect {
+                if border>0.0 {self.commands.push(DrawCmd::Rect {
                     x, y: self.y, w: border, h: style.height, color: p.border_color.unwrap_or(self.theme.accent_color),
-                });
+                });}
                 self.emit(line, start, end, style);
                 self.y += style.height;
                 hint = next - index;

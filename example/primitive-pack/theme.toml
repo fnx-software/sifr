@@ -1,0 +1,32 @@
+font_family = "Arial"
+
+# User layer: override size only, keeping the template color.
+[primitives.heading1]
+font_size = 26
+line_height = 35
+
+[primitives.heading2]
+font_size = 20
+line_height = 28
+color = [51, 75, 94]
+
+[primitives.heading6]
+font_size = 12
+line_height = 18
+color = [110, 73, 122]
+
+[primitives.paragraph]
+font_size = 14
+line_height = 23
+space_after = 7
+color = [30, 40, 50]
+
+[primitives.quotation]
+color = [70, 90, 80]
+border_color = [44, 110, 92]
+border_width = 3
+padding = 14
+
+[primitives.horizontal_rule]
+border_color = [44, 110, 92]
+border_width = 2

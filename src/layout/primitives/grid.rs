@@ -9,8 +9,8 @@ impl PageFlow<'_, '_> {
         let columns = usize::from(grid.columns);
         let cell_width = (self.column_width() - grid.gap * (columns - 1) as f32) / columns as f32;
         let p=self.theme.primitive("grid");
-        let pad=p.padding.unwrap_or(10.0);
         let border=p.border_width.unwrap_or(1.5);
+        let pad=p.padding.unwrap_or(10.0).max(border);
         if cell_width < 48.0 || cell_width <= 2.0*pad {
             return Err("Grid cells require at least 48 points of width".into());
         }
@@ -45,9 +45,9 @@ impl PageFlow<'_, '_> {
                 let index = if rtl { columns - 1 - i } else { i };
                 let x = left + index as f32 * (cell_width + grid.gap);
                 self.draw_card_color(x,top,cell_width,row_height,p.background.unwrap_or(self.theme.card_bg));
-                self.commands.push(DrawCmd::Rect {
+                if border>0.0 {self.commands.push(DrawCmd::Rect {
                     x, y: top, w: cell_width, h:border, color:p.border_color.unwrap_or(self.theme.accent_color),
-                });
+                });}
                 self.y = top + pad;
                 for line in lines {
                     self.emit(line, x + pad, x + cell_width - pad, style);

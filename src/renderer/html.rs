@@ -221,12 +221,24 @@ fn primitive_css(theme:&Theme)->String {
         if let Some(v)=p.line_height {write!(declarations,"line-height:{v}pt;").unwrap();}
         if let Some(v)=p.color {write!(declarations,"color:{};",rgb_hex(v)).unwrap();}
         if let Some(v)=p.space_after {write!(declarations,"margin-bottom:{v}pt;").unwrap();}
-        if let Some(v)=p.padding {let property=if d.id=="list"{"padding-inline-start"}else{"padding"};if d.id!="table"{write!(declarations,"{property}:{v}pt;").unwrap();}}
+        if let Some(v)=p.padding {if d.id=="list"{writeln!(css,"ol,ul{{padding-inline-start:{v}pt;}}").unwrap();}else if d.id!="table"{write!(declarations,"padding:{v}pt;").unwrap();}}
         if let Some(v)=p.background {if d.id!="table"{write!(declarations,"background:{};",rgb_hex(v)).unwrap();}}
         if let Some(v)=p.border_color {if d.id!="table"{write!(declarations,"border-color:{};",rgb_hex(v)).unwrap();}}
-        if let Some(v)=p.border_width {if d.id!="table"{write!(declarations,"border-width:{v}pt;").unwrap();}}
+        if let Some(v)=p.border_width {if d.id!="table"{let property=match d.id{"quotation"=>"border-inline-start-width","grid"=>"border-block-start-width","horizontal_rule"=>"border-top-width",_=>"border-width"};write!(declarations,"{property}:{v}pt;").unwrap();}}
         if let Some(v)=p.width {write!(declarations,"width:{v}pt;").unwrap();}
-        if !declarations.is_empty(){writeln!(css,"{selector}{{{declarations}}}").unwrap();}
+        if !declarations.is_empty(){
+            writeln!(css,"{selector}{{{declarations}}}").unwrap();
+            if d.id=="quotation" {
+                let mut text=String::new();
+                if let Some(v)=p.color{write!(text,"color:{};",rgb_hex(v)).unwrap();}
+                if let Some(v)=p.font_size{write!(text,"font-size:{v}pt;").unwrap();}
+                if let Some(v)=p.line_height{write!(text,"line-height:{v}pt;").unwrap();}
+                if !text.is_empty(){writeln!(css,"blockquote > p{{{text}}}").unwrap();}
+            }
+            if (d.heading.is_some()||d.id=="paragraph")&&p.space_after.is_some(){
+                writeln!(css,".sifr-frame > div > {selector}{{margin-bottom:{}pt;}}",p.space_after.unwrap()).unwrap();
+            }
+        }
         if d.id=="table" {
             let mut cells=String::new();
             if let Some(v)=p.padding{write!(cells,"padding:{v}pt;").unwrap();}

@@ -162,6 +162,7 @@ impl StyleOverride {
                 return Err(format!("Primitive {id} {name} must be finite and in {min}..={max}"));
             }
         }
+        if id=="list" && self.padding.is_some_and(|v|v<4.0){return Err("List padding must leave room for its marker (at least 4pt)".into());}
         if self.font_size.zip(self.line_height).is_some_and(|(size,height)|height<size) {
             return Err(format!("Primitive {id} line_height must be >= font_size"));
         }
@@ -198,6 +199,16 @@ impl PrimitiveStyles {
         merged.validate()?;
         *self=merged;
         Ok(())
+    }
+
+    /// Style an authored span before adding generated emphasis (heading/table header).
+    pub(crate) fn automatic_bold(&self,span:&RichSpan,ink:[u8;3])->RichSpan {
+        let mut result=span.clone();
+        if !span.bold && !self.0.is_empty() {
+            result.foreground=self.inline_color(span).or(Some(ink));
+        }
+        result.bold=true;
+        result
     }
 
     pub fn inline_color(&self,span:&RichSpan)->Option<[u8;3]> {

@@ -17,15 +17,14 @@ impl PageFlow<'_, '_> {
         let p=self.theme.primitive("table");
         let base=self.theme.font_size*0.9;
         let (size,height)=p.metrics(base,self.theme.line_height.max(base+3.0));
-        let pad=p.padding.unwrap_or(6.0);
+        let pad=p.padding.unwrap_or(6.0).max(p.border_width.unwrap_or(0.6));
         if width<=2.0*pad {return Err("Table padding leaves no text area".into());}
         let mut cells = Vec::with_capacity(row.len());
         let mut max_lines = 1;
         for spans in row {
-            let spans: Vec<_> = spans.iter().map(|span| RichSpan {
-                bold: header || span.bold,
-                ..span.clone()
-            }).collect();
+            let spans: Vec<_> = spans.iter().map(|span| if header {
+                self.theme.primitives.automatic_bold(span,p.color.unwrap_or(self.theme.text_color))
+            } else {span.clone()}).collect();
             let style = LineStyle { size, height, color:p.color.unwrap_or(self.theme.text_color),
                 rtl: detect_rtl(&spans, self.theme.text_direction()) };
             let tokens = spans_to_tokens(&spans);
@@ -47,8 +46,8 @@ impl PageFlow<'_, '_> {
 
     fn draw_row(&mut self, row: &Row, width: f32, rtl: bool, header: bool) {
         let p=self.theme.primitive("table");
-        let pad=p.padding.unwrap_or(6.0);
         let border=p.border_width.unwrap_or(0.6);
+        let pad=p.padding.unwrap_or(6.0).max(border);
         let top = self.y;
         let (left, _) = self.column_bounds();
         let total = width * row.cells.len() as f32;
@@ -58,15 +57,16 @@ impl PageFlow<'_, '_> {
         for (index, cell) in row.cells.iter().enumerate() {
             let col = if rtl { row.cells.len() - 1 - index } else { index };
             let x = left + col as f32 * width;
-            self.commands.push(DrawCmd::Rect {
+            if border>0.0 {self.commands.push(DrawCmd::Rect {
                 x, y: top, w: border, h: row.height, color: p.border_color.unwrap_or(self.theme.accent_color),
-            });
+            });}
             self.y = top+pad;
             for line in &cell.lines {
                 self.emit(line.clone(), x+pad,x+width-pad, cell.style);
                 self.y += cell.style.height;
             }
         }
+        if border>0.0 {
         self.commands.push(DrawCmd::Rect {
             x: left + total - border, y: top, w: border, h: row.height,
             color: p.border_color.unwrap_or(self.theme.accent_color),
@@ -78,6 +78,7 @@ impl PageFlow<'_, '_> {
             x: left, y: top + row.height - border, w: total, h: border,
             color: p.border_color.unwrap_or(self.theme.accent_color),
         });
+        }
         self.y = top + row.height;
     }
 

@@ -1,0 +1,32 @@
+@theme(theme.toml)
+@data(primitives/heading1.toml)
+@data(primitives/inline.toml)
+@data(primitives/table.toml)
+@data(primitives/callout.toml)
+@page[dir=rtl,paragraph_dir=auto,margin=42]
+
+# Primitive handbook
+
+## Heading two
+### Heading three
+#### Heading four
+##### Heading five
+###### Heading six
+
+A plain paragraph with **bold text** and *italic text*.
+
+> Quotation sample
+
+@callout[**Notice:** Keep this card with its text.]
+
+- List entry
+- Second entry
+
+| Attribute | Score |
+| --- | --- |
+| Strength | 18 |
+| Wisdom | 10 |
+
+---
+
+فقرة عربية مستقلة.

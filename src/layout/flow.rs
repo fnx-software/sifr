@@ -295,7 +295,11 @@ impl<'a, 'f> PageFlow<'a, 'f> {
                 if let Some(marker) = marker {
                     let marker_style = LineStyle { color: self.theme.accent_color, ..style };
                     let (a, b) = if style.rtl { (end + 2.0, end + right_pad) } else { (start - left_pad, start - 2.0) };
-                    self.emit(vec![RichSpan { bold: true, ..RichSpan::plain(marker) }], a, b, marker_style);
+                    let span=self.theme.primitives.automatic_bold(&RichSpan::plain(marker),marker_style.color);
+                    if self.theme.primitive("list")!=Default::default() && (b<=a || self.measure.measure(self.fonts,std::slice::from_ref(&span),marker_style.size,marker_style.height,marker_style.rtl)>b-a) {
+                        return Err("List marker does not fit its indentation; increase list padding".into());
+                    }
+                    self.emit(vec![span], a, b, marker_style);
                 }
             }
             first_page.get_or_insert(self.pages.len());
