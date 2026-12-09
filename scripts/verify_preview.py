@@ -2,6 +2,8 @@
 """Exercise the real loopback preview and failure recovery using stdlib only."""
 import argparse
 import http.client
+import os
+import time
 import pathlib
 import queue
 import threading
@@ -92,9 +94,86 @@ def run(binary, mode):
                 process.communicate()
 
 
+def run_components(binary):
+    with tempfile.TemporaryDirectory(prefix="sifr-component-reload-") as directory:
+        root = pathlib.Path(directory)
+        entry = root / "main.sifr"
+        data = root / "components.toml"
+        script = root / "card.rhai"
+        entry.write_text("@data(components.toml)\n@component[card]{}\n", encoding="utf-8")
+        data.write_text('[script_components.card]\napi=1\nfile="card.rhai"\nparameters=[]\n', encoding="utf-8")
+        def write(value):
+            script.write_text('[#{kind:"paragraph",spans:["' + value + '"]}]', encoding="utf-8")
+        write("Initial")
+        process = subprocess.Popen(
+            [str(binary.resolve()), "preview", str(entry), "--port", "0", "--allow-scripts"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            announcements = queue.Queue(maxsize=1)
+            threading.Thread(target=lambda: announcements.put(process.stdout.readline()), daemon=True).start()
+            announcement = announcements.get(timeout=30).strip()
+            assert announcement.startswith("Sifr preview: http://127.0.0.1:")
+            base = announcement.removeprefix("Sifr preview: ").rstrip("/")
+            initial = request(base + "/state")
+            assert initial.endswith("\n") and "Initial" in request(base + "/document")
+            stamp = script.stat()
+            write("Changed")
+            os.utime(script, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            assert script.stat().st_size == stamp.st_size
+            changed = request(base + "/state")
+            assert changed != initial and changed.endswith("\n")
+            assert "Changed" in request(base + "/document")
+            script.unlink()
+            error = request(base + "/state")
+            assert not error.endswith("\n") and "Changed" in request(base + "/document")
+            write("Restore")
+            assert request(base + "/state").endswith("\n")
+            assert "Restore" in request(base + "/document")
+            print("Programmable preview reload passed: same-size/same-mtime edit, removal and repair")
+        finally:
+            process.terminate()
+            try:
+                process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+
+        # First watch build fails before any script dependency is discovered.
+        # Repair the missing script without touching the source or manifest.
+        script.unlink()
+        output = root / "watch.html"
+        process = subprocess.Popen(
+            [str(binary.resolve()), "watch", str(entry), "-f", "html", "-o", str(output), "--allow-scripts"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            errors = queue.Queue(maxsize=1)
+            threading.Thread(target=lambda: errors.put(process.stderr.readline()), daemon=True).start()
+            assert "card.rhai" in errors.get(timeout=30)
+            write("Recover")
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                if output.exists() and "Recover" in output.read_text(encoding="utf-8"):
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError("watch did not recover after missing script was created")
+            print("Programmable watch recovered after initial missing script")
+        finally:
+            process.terminate()
+            try:
+                process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=pathlib.Path)
     binary = parser.parse_args().binary
     for mode in ('html', 'pdf'):
         run(binary, mode)
+
+    run_components(binary)

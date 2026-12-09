@@ -33,3 +33,8 @@ These are priorities, not implemented claims. Do not build IDML import, complete
 ## Templates
 
 Templates are data packs, not engine plugins. The Rust `templates` module only lists, validates and copies explicit source files. Compilation is unchanged. Studio must reuse the public list/create functions. One schema, no per-domain parser or renderer, no remote execution or automatic dependency installation. Domain-specific calculation, assessment and game runtime remain outside this copy layer. See [templates](templates.md).
+
+
+## Programmable components
+
+A local component program is a narrow pre-layout expansion step, not a new renderer. Use the bounded Rhai interpreter with an explicitly enabled, versioned block contract. No renderer callbacks, raw markup, external modules or native dynamic libraries. Only a few existing blocks are returned. Keep declarative components as the default. The core library and future Studio share the same expansion and validation rules; native extension ABI, marketplace and arbitrary graphics remain out of scope.

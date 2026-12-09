@@ -1,0 +1,55 @@
+[script_components.character-stats]
+api = 1
+file = "components/character-stats.rhai"
+title = "Character Statistics"
+description = "RPG character ability scores and calculated modifiers"
+version = "1.0.0"
+
+[script_components.character-stats.fields.name]
+type = "string"
+label = "Character Name"
+required = true
+min_length = 1
+max_length = 128
+
+[script_components.character-stats.fields.str]
+type = "integer"
+label = "Strength"
+default = 10
+min = 1
+max = 30
+
+[script_components.character-stats.fields.dex]
+type = "integer"
+label = "Dexterity"
+default = 10
+min = 1
+max = 30
+
+[script_components.character-stats.fields.con]
+type = "integer"
+label = "Constitution"
+default = 10
+min = 1
+max = 30
+
+[script_components.character-stats.fields.int]
+type = "integer"
+label = "Intelligence"
+default = 10
+min = 1
+max = 30
+
+[script_components.character-stats.fields.wis]
+type = "integer"
+label = "Wisdom"
+default = 10
+min = 1
+max = 30
+
+[script_components.character-stats.fields.cha]
+type = "integer"
+label = "Charisma"
+default = 10
+min = 1
+max = 30

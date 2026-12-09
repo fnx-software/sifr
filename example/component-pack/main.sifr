@@ -1,0 +1,8 @@
+@data(components.toml)
+@page[dir=auto,paragraph_dir=auto,margin=42]
+
+# Character handbook
+
+@component[character-stats]{name="Aragon",str=18,dex=14,con=16,int=12,wis=10,cha=15}
+
+@component[character-stats]{name="حارس المكتبة",str=9,dex=12,con=15,int=17,wis=14,cha=8}

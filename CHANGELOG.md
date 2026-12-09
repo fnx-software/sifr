@@ -26,3 +26,7 @@ This candidate retains the existing declarative syntax. It is not a promise of c
 - Consolidate the feature status matrix; retain historical milestones in Git/Actions instead of conflicting checklists. Reuse shaped PNG text for both shadow and foreground, and independently test each shadow type.
 
 - Add eleven embedded starter templates, a bounded local pack format, `templates` and `new` commands, and advertised-format regression checks. No new rendering dependencies or domain-specific engines.
+
+- Add versioned local programmable component expansion with opt-in bounded Rhai execution and typed paragraph/heading/grid/table outputs; example character-stat pack and five-format regression tests. No native dynamic loader or renderer-specific extensions.
+
+- Component P0 follow-up: shared typed input schemas with defaults/range validation, additive metadata and script-free inspection, ordered deterministic binding and expansion regression checks, content-sensitive Rhai reload and watch error recovery. Existing string parameters and declarative defaults remain supported. No added dependencies or Studio UI.

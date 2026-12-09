@@ -6,15 +6,25 @@ use std::collections::HashMap;
 
 pub struct PluginRegistry {
     plugins: HashMap<String, Box<dyn Plugin>>,
+    script_components: bool,
 }
 
 impl PluginRegistry {
     pub fn new() -> Self {
         Self {
             plugins: HashMap::new(),
+            script_components: false,
         }
     }
     
+    /// Explicit opt-in for trusted, bounded local component programs.
+    pub fn with_script_components(mut self, allow: bool) -> Self {
+        self.script_components = allow;
+        self
+    }
+
+    pub(crate) fn allows_script_components(&self) -> bool { self.script_components }
+
     pub fn register<P: Plugin + 'static>(&mut self, plugin: P) {
         self.plugins.insert(plugin.name().to_string(), Box::new(plugin));
     }

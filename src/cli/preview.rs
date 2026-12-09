@@ -1,11 +1,12 @@
 //! Loopback-only live preview. It never exposes arbitrary files or executes
-//! author-provided scripts. The last successful document survives invalid edits.
+//! arbitrary author JavaScript. Opt-in component programs run only in the
+//! bounded compile-time interpreter. The last good document survives errors.
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
-use crate::parser::load_document;
+use crate::parser::load_document_tracked;
 use crate::plugin::PluginRegistry;
 use crate::renderer::{render_html_document, render_pdf_document};
 use crate::layout::LayoutCache;
@@ -51,13 +52,14 @@ async function update(){
 update();
 </script></body></html>"#;
 
-type Stamp = Option<(SystemTime, u64)>;
+type Stamp = super::FileStamp;
 
 struct State {
     input: PathBuf,
     dependencies: Vec<(PathBuf, Stamp)>,
     content: Option<Vec<u8>>,
     format: PreviewFormat,
+    allow_scripts: bool,
     fonts: Option<FontSystem>,
     layout: LayoutCache,
     revision: u64,
@@ -65,7 +67,7 @@ struct State {
 }
 
 impl State {
-    fn new(input: &Path, format: PreviewFormat) -> Self {
+    fn new(input: &Path, format: PreviewFormat, allow_scripts: bool) -> Self {
         let fonts = (format == PreviewFormat::Pdf).then(|| {
             let mut fonts = FontSystem::new();
             if Path::new("fonts").exists() { fonts.db_mut().load_fonts_dir("fonts"); }
@@ -73,7 +75,7 @@ impl State {
         });
         let mut state = Self {
             input: input.to_owned(), dependencies: Vec::new(), content: None,
-            revision: 0, error: None, format, fonts, layout: LayoutCache::default(),
+            revision: 0, error: None, format, allow_scripts, fonts, layout: LayoutCache::default(),
         };
         state.refresh();
         state
@@ -87,7 +89,7 @@ impl State {
             return;
         }
         let build = (|| {
-            let doc = load_document(&self.input, &PluginRegistry::new())?;
+            let (doc, scripts) = load_document_tracked(&self.input, &PluginRegistry::new().with_script_components(self.allow_scripts))?;
             let content = match self.format {
                 PreviewFormat::Html => render_html_document(&doc)?.into_bytes(),
                 PreviewFormat::Pdf => {
@@ -99,15 +101,15 @@ impl State {
             if content.len() > MAX_DOCUMENT {
                 return Err("Preview exceeds the 64 MiB document limit".to_owned());
             }
-            Ok::<_, String>((doc.watched_files, content))
+            Ok::<_, String>((doc.watched_files, content, scripts))
         })();
         match build {
-            Ok((mut files, content)) => {
+            Ok((mut files, content, scripts)) => {
                 files.push(self.input.clone());
                 files.sort();
                 files.dedup();
                 self.dependencies = files.into_iter().map(|path| {
-                    let stamp = super::file_stamp(&path);
+                    let stamp = super::dependency_stamp(&path, &scripts);
                     (path, stamp)
                 }).collect();
                 if self.content.as_deref() != Some(content.as_slice()) {
@@ -224,11 +226,11 @@ fn handle(stream: &mut TcpStream, state: &mut State, host: &str) -> std::io::Res
     }
 }
 
-pub(super) fn serve(input: &Path, port: u16, format: PreviewFormat) -> Result<(), String> {
+pub(super) fn serve(input: &Path, port: u16, format: PreviewFormat, allow_scripts: bool) -> Result<(), String> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .map_err(|e| format!("Cannot bind local preview: {e}"))?;
     let host = listener.local_addr().map_err(|e| e.to_string())?.to_string();
-    let mut state = State::new(input, format);
+    let mut state = State::new(input, format, allow_scripts);
     println!("Sifr preview: http://{host}/");
     std::io::stdout().flush().map_err(|e| e.to_string())?;
     for connection in listener.incoming() {

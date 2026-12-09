@@ -19,6 +19,8 @@ toml = "0.8"
 clap = { version = "4.6", features = ["derive"] }
 zip = { version = "7.0", default-features = false, features = ["deflate"] }
 unicode-bidi = "0.3.18"
+# Local opt-in component scripts. Keep safety checks enabled.
+rhai = { version = "=1.26.1", default-features = false, features = ["std", "no_module", "no_time", "no_closure", "no_custom_syntax"] }
 
 # Opt-in build for development/demo loops; release remains unchanged.
 [profile.fast]

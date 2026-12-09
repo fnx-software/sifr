@@ -2,6 +2,10 @@ mod markdown;
 pub(crate) mod highlight;
 mod commands;
 mod components;
+mod programs;
+pub(crate) use programs::{script_digest, ScriptDigests, MAX_SCRIPT};
+mod schema;
+pub use schema::{ComponentKind, ComponentMetadata, FieldDefinition, FieldKind, Fields};
 mod publication;
 pub use publication::Publication;
 mod layout_directives;
@@ -72,6 +76,8 @@ struct MonsterBook {
     monsters: HashMap<String, Monster>,
     #[serde(default)]
     components: HashMap<String, components::ComponentDefinition>,
+    #[serde(default)]
+    script_components: HashMap<String, programs::Definition>,
     #[serde(default)]
     publication: Option<Publication>,
 }
@@ -144,8 +150,36 @@ pub(crate) fn document_is_rtl(doc: &LoadedDoc) -> bool {
     }).unwrap_or(false)
 }
 
+/// Inspect a local component data file without reading or executing any Rhai
+/// source. This is a metadata API, not permission to trust or run a component.
+pub fn inspect_components(data_file: &Path) -> Result<Vec<ComponentMetadata>, String> {
+    let canonical = std::fs::canonicalize(data_file).map_err(|e| e.to_string())?;
+    let raw = std::fs::read_to_string(&canonical).map_err(|e| e.to_string())?;
+    let book: MonsterBook = toml::from_str(&raw).map_err(|e| e.to_string())?;
+    let mut catalog = std::collections::BTreeMap::new();
+    for (name, definition) in book.components {
+        definition.validate(&name)?;
+        let metadata = definition.metadata(&name)?;
+        catalog.insert(name, metadata);
+    }
+    let root = canonical.parent().ok_or("Missing data directory")?;
+    for (name, definition) in book.script_components {
+        let metadata = definition.resolve(&name, root)?.metadata;
+        if catalog.insert(name.clone(), metadata).is_some() {
+            return Err(format!("Duplicate component: {name}"));
+        }
+    }
+    Ok(catalog.into_values().collect())
+}
+
 pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Result<LoadedDoc, String> {
-    // (نفس دالة load_document السابقة بدون تغيير)
+    load_document_tracked(entry_file, plugin_registry).map(|(doc, _)| doc)
+}
+
+/// Capture the actual script bytes consumed by this load, not a later filesystem
+/// observation. CLI live modes use these fingerprints to avoid lost edits.
+pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginRegistry)
+    -> Result<(LoadedDoc, ScriptDigests), String> {
     let mut visited = HashSet::new();
     let mut watched_files = Vec::new();
     let mut blocks = Vec::new();
@@ -180,6 +214,7 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
     theme.validate()?;
     let mut monsters = HashMap::new();
     let mut components = HashMap::new();
+    let mut scripts = HashMap::new();
     let mut publication = None;
     let mut loaded_data = HashSet::new();
     for path in data_paths {
@@ -198,7 +233,13 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
         }
         for (name, definition) in book.components {
             definition.validate(&name)?;
-            if components.insert(name.clone(), definition).is_some() {
+            if scripts.contains_key(&name) || components.insert(name.clone(), definition).is_some() {
+                return Err(format!("Duplicate component: {name}"));
+            }
+        }
+        for (name, definition) in book.script_components {
+            let program = definition.resolve(&name, canonical.parent().ok_or("Missing data directory")?)?;
+            if components.contains_key(&name) || scripts.insert(name.clone(), program).is_some() {
                 return Err(format!("Duplicate component: {name}"));
             }
         }
@@ -210,12 +251,29 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
         watched_files.push(canonical);
     }
     book::expand_notes(&mut blocks)?;
-    for block in &mut blocks {
-        if let Block::Component { name, params } = block {
-            let definition = components.get(name).ok_or_else(|| format!("Unknown component: {name}"))?;
-            *block = definition.expand(name, params)?;
+    // Both component kinds lower to existing document blocks before layout.
+    // Never let an extension inject new source directives or renderer code.
+    let mut runtime = None;
+    let mut expanded = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        match block {
+            Block::Component { name, params } => {
+                if let Some(definition) = components.get(&name) {
+                    expanded.push(definition.expand(&name, &params)?);
+                } else if let Some(program) = scripts.get(&name) {
+                    if !plugin_registry.allows_script_components() {
+                        return Err(format!("Script component {name} requires explicit --allow-scripts (trusted project only)"));
+                    }
+                    let runtime = runtime.get_or_insert_with(programs::Runtime::new);
+                    expanded.extend(runtime.expand(&name, program, &params, &mut watched_files)?);
+                } else {
+                    return Err(format!("Unknown component: {name}"));
+                }
+            }
+            other => expanded.push(other),
         }
     }
+    let mut blocks = expanded;
     for block in &blocks {
         match block {
             Block::Float(spec) => spec.validate()?,
@@ -248,14 +306,15 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
         .to_string();
     
     let publication = publication.unwrap_or_default();
-    Ok(LoadedDoc {
+    let script_digests = runtime.map(programs::Runtime::into_digests).unwrap_or_default();
+    Ok((LoadedDoc {
         title: publication.title.clone().or(doc_title).unwrap_or(fallback_title),
         publication,
         theme,
         monsters,
         blocks,
         watched_files,
-    })
+    }, script_digests))
 }
 
 fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) -> Result<(), String> {
