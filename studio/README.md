@@ -1,0 +1,88 @@
+# Sifr Studio — P2 initial desktop slice
+
+Status: development prototype, not a bundled or stable desktop release.
+
+The engine crate remains independent of Tauri. The separate desktop crate uses
+a local dependency on the existing sifr library and serves bundled HTML/CSS/JS.
+No npm installation, web server, remote content, or JavaScript document renderer.
+
+## Run from the repository root
+
+macOS: install the Xcode command-line tools if needed, and use the Rust stable
+toolchain already used for Sifr. Linux requires the Tauri system dependencies
+(WebKitGTK 4.1, etc.). See https://v2.tauri.app/start/prerequisites/.
+
+    cargo test --locked --all-targets
+    cargo run --manifest-path studio/src-tauri/Cargo.toml
+
+The first desktop build resolves a separate Cargo.lock and downloads Tauri
+dependencies. The initial desktop lock is not yet committed: inspect and commit
+the generated lock before a reproducible desktop release. The core Cargo.lock
+is unchanged. The native CI workflow uploads its resolved desktop lock for review.
+There is no signed app bundle in this slice.
+
+## Manual acceptance
+
+1. Open example/primitive-pack/main.sifr. The selected file's parent is the
+   project root. Try the novel template with New Project as well.
+2. Verify H1–H6 and native table/callout preview, then edit a heading or Arabic
+   paragraph. The PNG page should change after the 350 ms debounce without
+   writing source to disk. Change editor direction and page zoom.
+3. Introduce an invalid include or malformed theme, check the diagnostic and
+   last-good page, then correct it.
+4. Select theme.toml, choose heading1 in Primitives, set font_size to 28.
+   Inspect the changed unsaved TOML and actual page. Save explicitly.
+5. Open a declarative-component project (e.g. templates/rpg/main.sifr when it
+   declares a component; otherwise a custom @data component fixture). Use the
+   Components tab to insert a typed literal invocation.
+6. A script-based component is discoverable without executing its Rhai.
+   In this slice its invocation produces the existing script-disabled
+   diagnostic. There is deliberately no trust toggle yet.
+7. Export to a NEW PDF or current-page PNG. Existing destinations are refused.
+8. Verify save conflicts after an external edit; reload rather than overwriting.
+   Verify discard confirmation before file/project switch or closing.
+9. Try narrow desktop, keyboard focus, light/dark system theme and mixed
+   Arabic/English content on the actual target system.
+
+## What is implemented
+
+- File explorer, one unsaved editor buffer, explicit save and external edit conflict check.
+- Script-free registry of the native primitives and actual referenced @data
+  component declarations across includes; duplicate IDs rejected.
+- Typed component field controls and schema-validated source insertion.
+- Primitive inspector changes typed values in a selected TOML buffer. The
+  initial formatter normalizes TOML and removes comments. The update is not
+  saved automatically. The whole theme is validated by actual preview.
+- Native incremental layout, real PNG rendering, page navigation and last-good
+  preview on failures. Images, not authored HTML, enter the WebView.
+- New project from the embedded Rust catalog and PDF/selected PNG export.
+
+## Boundaries and known gaps
+
+The interface is English, with Unicode source and an explicit RTL/LTR/auto editor
+direction. Full UI localization, syntax highlighting, multi-file unsaved buffers,
+file creation/rename, a dedicated global theme/effects inspector, local template
+picker, interactive visual component builder and other export buttons are later
+work. The existing CLI still supports PDF, PNG, HTML, EPUB and DOCX and trusted
+opt-in Rhai scripts.
+
+For this early desktop slice, scripts are never executed; font database is
+system fonts only. Component discovery is based on saved source and data.
+Preview is of the current single unsaved file over saved project dependencies.
+External edits are not watched automatically; Refresh reads saved dependencies,
+and Reload File detects explicit discard. Running render work is serialized;
+revision checks discard outdated results but do not preempt an ongoing native job.
+
+Root, canonical-path and symlink checks apply before project reads, with Unix
+hardlink rejection. Max input: 1 MiB text/load, 32 MiB image inputs, 256 file
+accesses, 16 include levels, 8192 source blocks, 10,000 generated lorem words,
+256 pages, 64 MiB output, and bounded directory listing. These are resource
+limits, not a guarantee of fixed CPU/memory or an OS sandbox. The initial design
+assumes a normal local filesystem without concurrent hostile path replacement;
+Windows hardlink/reparse behavior and process-level isolation require separate
+security work. Do not treat this development slice as safe for arbitrary hostile
+third-party projects or native extensions.
+
+Tauri configuration exposes dedicated native dialogs, no generic filesystem or
+shell plugin permissions in the frontend, a restricted CSP, and bundled local
+UI. There is no network, remote plugin loading, account system or database.

@@ -4,13 +4,14 @@ const invoke = (command,args={}) => {
   if (!window.__TAURI__?.core?.invoke) return Promise.reject(new Error("Run this interface inside Sifr Studio (Tauri)."));
   return window.__TAURI__.core.invoke(command,args);
 };
-const state={project:null,file:null,saved:"",registry:null,category:"primitives",selection:null,page:0,pages:0,revision:0,busy:false,timer:null,previewValid:false};
+const state={project:null,file:null,saved:"",registry:null,category:"primitives",selection:null,page:0,pages:0,revision:0,busy:false,rendering:false,timer:null,previewValid:false};
 const editor=$("source");
 const dirty=()=>Boolean(state.file && editor.value!==state.saved);
-function status(message,error=false){$("status").textContent=String(message);$("status").toggleAttribute("data-error",error);}
+function status(message,error=false){$("status").removeAttribute("data-preview-error");$("status").textContent=String(message);$("status").toggleAttribute("data-error",error);}
 function label(node,message,error=false){node.textContent=message;node.toggleAttribute("data-error",error);}
 function errorText(error){return error instanceof Error?error.message:String(error);}
 function controls(){
+  editor.readOnly=state.busy&&!state.rendering;
   $("save").disabled=state.busy||!dirty();
   $("open").disabled=state.busy;$("new").disabled=state.busy;
   $("reload-file").disabled=state.busy||!state.file;
@@ -22,12 +23,12 @@ function controls(){
   $("save-state").textContent=state.file?(dirty()?"Unsaved changes":"Saved"):"No file selected";
   for(const el of $("files").querySelectorAll("button")) el.disabled=state.busy;
 }
-async function run(task){
+async function run(task,rendering=false){
   if(state.busy)return false;
-  state.busy=true;controls();
+  state.busy=true;state.rendering=rendering;controls();
   try {await task();return true;}
   catch(error){status(errorText(error),true);return false;}
-  finally {state.busy=false;controls();}
+  finally {state.busy=false;state.rendering=false;controls();}
 }
 function ask(dialog){
   return new Promise(resolve=>{
@@ -48,7 +49,7 @@ function setFile(file){
   state.file=file.path;state.saved=file.text;editor.value=file.text;editor.disabled=false;
   $("file-name").textContent=file.path;$("file-name").title=file.path;
   $("source-kind").textContent=file.path.split(".").pop().toUpperCase();
-  state.revision++;renderFiles();renderDetail();controls();
+  state.revision++;state.previewValid=false;renderFiles();renderDetail();controls();
 }
 async function switchFile(path){
   if(state.busy||path===state.file||!await canDiscard())return;
@@ -92,7 +93,8 @@ $("new").addEventListener("click",async()=>{
   if(await run(async()=>setProject(await invoke("new_project",{template:$("template-select").value,name:$("project-name").value}))))schedulePreview(0);
 });
 async function save(){
-  if(state.busy||!dirty())return;
+  if(!dirty())return;
+  if(state.busy){status("Another operation is running; your changes remain unsaved.");return;}
   const path=state.file,text=editor.value,expected=state.saved;
   if(await run(async()=>{
     const saved=await invoke("save_file",{path,expected,text});
@@ -132,12 +134,15 @@ async function preview(page){
       $("page-count").textContent=(state.page+1)+" / "+state.pages;
       label($("preview-state"),unsaved?"Unsaved draft · Native preview":"Up to date");
       $("metrics").textContent=result.reused_blocks+" blocks reused";
+      if($("status").hasAttribute("data-preview-error")){
+        $("status").removeAttribute("data-preview-error");status("Preview updated.");
+      }
     }catch(error){
       if(revision!==state.revision)return;
       state.previewValid=false;label($("preview-state"),"Layout error · last good preview",true);
-      status(errorText(error),true);
+      status(errorText(error),true);$("status").setAttribute("data-preview-error","");
     }
-  });
+  },true);
 }
 $("refresh").addEventListener("click",()=>preview(state.page));
 $("prev").addEventListener("click",()=>preview(Math.max(0,state.page-1)));

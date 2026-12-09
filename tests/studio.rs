@@ -93,8 +93,9 @@ fn scoped_parser_rejects_outside_reads_and_limits(){
     assert!(s.preview(0).unwrap_err().contains("lorem"));
     fs::write(&entry,"@include(main.sifr)").unwrap();
     assert!(s.preview(0).unwrap_err().contains("Circular"));
-    fs::write(&entry,"@pagebreak\n".repeat(MAX_PAGES+1)).unwrap();
-    assert!(s.preview(0).unwrap_err().contains("pages"));
+    fs::write(&entry,"Page content\n\n@pagebreak\n".repeat(MAX_PAGES+1)).unwrap();
+    let err=s.preview(0).err().expect("Expected bounded nonempty page layout to fail");
+    assert!(err.contains("pages"),"{err}");
     fs::write(&entry,"x".repeat(1024*1024+1)).unwrap();
     assert!(s.preview(0).unwrap_err().contains("budget"));
 }

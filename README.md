@@ -571,3 +571,7 @@ Use named object styles, nested components, atomic containers and validated vect
 ### Native primitive overrides (pre-Studio)
 
 Inspect the built-in catalog with `sifr primitives`. Override individual heading, paragraph, inline, quotation, table, callout and other styles from a template data pack or the user theme. Try `sifr new primitive-demo --template-dir example/primitive-pack`; see [primitive components](docs/primitives.md).
+
+### Sifr Studio — P2 development slice
+
+An initial local Tauri source workspace, native component registry and paginated editor preview are in development. Run `cargo run --manifest-path studio/src-tauri/Cargo.toml` (separate desktop dependency resolution). See [Studio instructions and limits](studio/README.md). The standalone CLI build remains unchanged.
