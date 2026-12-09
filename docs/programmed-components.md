@@ -11,9 +11,44 @@ sifr preview my-characters/main.sifr -f pdf --allow-scripts
 sifr check my-characters/main.sifr -f html --allow-scripts
 ```
 
-A script component can be included in an existing project using `@data(components.toml)`. Paths are relative to the declaring TOML file. The manifest must list both the data file and every script when distributing a local template. Copying a template never runs code. All referenced parameters are required; their values are strings, including numeric-looking arguments. A developer can use Rhai's parse_int or parse_float to interpret them. Each invocation has a fresh scope with a constant args map. Script source is compiled once per path per document load, and invoked scripts are watched dependencies.
+A script component can be included in an existing project using `@data(components.toml)`. Paths are relative to the declaring TOML file. The manifest must list both the data file and every script when distributing a local template. Copying a template never runs code. Legacy parameters arrays remain supported: every listed argument is required and passed as a string. New fields tables bind validated, typed arguments before execution; do not mix the two declaration modes. Each invocation has a fresh scope with a constant args map. Script source is compiled once per path per document load, and invoked scripts are watched dependencies.
 
 ## Contract
+
+### Typed fields and metadata (API v1, additive)
+
+Both component kinds may declare optional title, description and version strings, and a fields table. The script-free Rust API `sifr::parser::inspect_components(path)` and CLI `sifr components components.toml` return a name-sorted catalog (TOML on the CLI), even when the script is absent. Neither reads nor runs script code. This is metadata, not a trust grant. `api` remains the runtime contract; `version` identifies the author's component version.
+
+```toml
+[script_components.character-stats]
+api = 1
+file = "components/character-stats.rhai"
+title = "Character Statistics"
+description = "Calculated ability scores"
+version = "1.0.0"
+
+[script_components.character-stats.fields.name]
+type = "string"
+required = true
+max_length = 128
+
+[script_components.character-stats.fields.str]
+type = "integer"
+label = "Strength"
+default = 10
+min = 1
+max = 30
+```
+
+Types: `string`, `integer` (i64), `number` (finite f64), `boolean` (`true`/`false`), and `enum` (string selected from `choices`). Defaults use TOML values of the declared type (number also accepts integer defaults); numeric bounds are inclusive. String length bounds count UTF-8 bytes (maximum 2048). A field without a default is required unless `required = false`; an omitted optional field without a default is Rhai unit `()` or empty literal text in a declarative component. Required fields cannot also have defaults. Explicit invocation values retain the existing literal syntax (including the ban on empty invocation values). Schema declarations and unknown/missing/out-of-range inputs fail explicitly. At most 32 typed fields are allowed. Labels and descriptions are optional literal strings; field keys are sorted for inspection. In a typed script, `args.str` is an integer directly, not a string.
+
+Declarative typed fields must match their placeholders exactly; use field defaults instead of the legacy defaults table. They are converted to literal text, never parsed as additional markup. Legacy declarations continue to work.
+
+### Deterministic expansion and reload
+
+Identical script source and validated inputs on the same engine build produce the same semantic blocks, independent of invocation history. The runtime uses fresh scopes, ordered inputs and no exposed time, random, network, process or filesystem APIs. Tests compare blocks across fresh loads and HTML across processes. This is not a promise of byte-identical PDF, EPUB or DOCX across different builds, fonts, environments or metadata timestamps. Script files are tracked as dependencies; bounded content fingerprints detect edits even with unchanged mtime/size. Preview and watch recover when a missing or invalid dependency is repaired, preserving the last valid output. This remains polling-based trusted-local compilation, not an OS sandbox.
+
+### Legacy declaration
 
 ```toml
 [script_components.character-stats]

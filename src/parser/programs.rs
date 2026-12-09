@@ -9,6 +9,7 @@ use rhai::{Array, AST, Dynamic, Engine, ImmutableString, Map, OptimizationLevel,
 use serde::Deserialize;
 use super::{Block, GridSpec, RichSpan, plain_text};
 use super::components::valid_name;
+use super::schema::{self, ComponentKind, ComponentMetadata, Fields, FieldDefinition, InputValue};
 
 const MAX_SCRIPT: usize = 64 * 1024;
 const MAX_CALLS: usize = 256;
@@ -20,23 +21,38 @@ const MAX_TOTAL_TEXT: usize = 2 * 1024 * 1024;
 pub(super) struct Definition {
     api: u32,
     file: String,
-    parameters: Vec<String>,
+    parameters: Option<Vec<String>>,
+    fields: Option<Fields>,
+    title: Option<String>,
+    description: Option<String>,
+    version: Option<String>,
 }
 
 pub(super) struct Program {
     root: PathBuf,
     file: String,
-    parameters: Vec<String>,
+    pub(super) metadata: ComponentMetadata,
 }
 
 impl Definition {
     pub(super) fn resolve(self, name: &str, root: &Path) -> Result<Program, String> {
-        let mut keys = HashSet::new();
-        if self.api != 1 || !valid_name(name) || self.parameters.len() > 32
-            || self.parameters.iter().any(|key| !valid_name(key) || !keys.insert(key.clone()))
-        {
-            return Err(format!("Invalid API version/name/parameters for script component {name}"));
+        if self.api != 1 || !valid_name(name) {
+            return Err(format!("Invalid API version/name for script component {name}"));
         }
+        let fields = match (self.parameters, self.fields) {
+            (Some(parameters), None) => {
+                let mut keys = HashSet::new();
+                if parameters.len() > schema::MAX_FIELDS
+                    || parameters.iter().any(|key| !valid_name(key) || !keys.insert(key.clone())) {
+                    return Err(format!("Invalid parameters for script component {name}"));
+                }
+                parameters.into_iter().map(|key| (key, FieldDefinition::legacy(None))).collect()
+            }
+            (None, Some(fields)) => fields,
+            _ => return Err(format!("Script component {name} must declare exactly one of parameters or fields")),
+        };
+        schema::validate_fields(name, &fields)?;
+        schema::validate_metadata(self.title.as_deref(), self.description.as_deref(), self.version.as_deref())?;
         if self.file.len() > 240 || !self.file.ends_with(".rhai")
             || !self.file.split('/').all(|part| {
                 !part.is_empty() && !part.starts_with('.') && !part.ends_with('.')
@@ -45,7 +61,13 @@ impl Definition {
         {
             return Err(format!("Script component {name} requires a portable relative .rhai path"));
         }
-        Ok(Program { root: root.to_owned(), file: self.file, parameters: self.parameters })
+        Ok(Program {
+            root: root.to_owned(), file: self.file,
+            metadata: ComponentMetadata {
+                name: name.to_owned(), kind: ComponentKind::Programmable, api: self.api,
+                title: self.title, description: self.description, version: self.version, fields,
+            },
+        })
     }
 }
 
@@ -109,9 +131,7 @@ impl Runtime {
         params: &HashMap<String, String>, watched: &mut Vec<PathBuf>) -> Result<Vec<Block>, String> {
         self.calls += 1;
         if self.calls > MAX_CALLS { return Err("Document exceeds 256 script component invocations".into()); }
-        if params.len() != program.parameters.len() || program.parameters.iter().any(|key| !params.contains_key(key)) {
-            return Err(format!("Script component {name} requires exactly: {}", program.parameters.join(", ")));
-        }
+        let values = schema::bind_fields(name, &program.metadata.fields, params)?;
         let path = script_path(program)?;
         if !self.scripts.contains_key(&path) {
             let source = read_script(&path)?;
@@ -119,8 +139,17 @@ impl Runtime {
             self.scripts.insert(path.clone(), ast);
         }
         let mut args = Map::new();
-        for (key, value) in params {
-            args.insert(key.as_str().into(), Dynamic::from(value.clone()));
+        // No shared scope or host I/O/randomness/time APIs: identical script bytes
+        // and bound inputs expand to identical semantic blocks on this engine build.
+        for (key, value) in values {
+            let value = match value {
+                InputValue::String(value) => Dynamic::from(value),
+                InputValue::Integer(value) => Dynamic::from(value as INT),
+                InputValue::Number(value) => Dynamic::from(value),
+                InputValue::Boolean(value) => Dynamic::from(value),
+                InputValue::Missing => Dynamic::UNIT,
+            };
+            args.insert(key.as_str().into(), value);
         }
         let mut scope = Scope::new();
         scope.push_constant("args", args);

@@ -3,6 +3,8 @@ pub(crate) mod highlight;
 mod commands;
 mod components;
 mod programs;
+mod schema;
+pub use schema::{ComponentKind, ComponentMetadata, FieldDefinition, FieldKind, Fields};
 mod publication;
 pub use publication::Publication;
 mod layout_directives;
@@ -145,6 +147,28 @@ pub(crate) fn document_is_rtl(doc: &LoadedDoc) -> bool {
         Block::StatBlock { id } => doc.monsters.get(id).and_then(|m| first_strong_direction(&[RichSpan::plain(&m.name)])),
         _ => None,
     }).unwrap_or(false)
+}
+
+/// Inspect a local component data file without reading or executing any Rhai
+/// source. This is a metadata API, not permission to trust or run a component.
+pub fn inspect_components(data_file: &Path) -> Result<Vec<ComponentMetadata>, String> {
+    let canonical = std::fs::canonicalize(data_file).map_err(|e| e.to_string())?;
+    let raw = std::fs::read_to_string(&canonical).map_err(|e| e.to_string())?;
+    let book: MonsterBook = toml::from_str(&raw).map_err(|e| e.to_string())?;
+    let mut catalog = std::collections::BTreeMap::new();
+    for (name, definition) in book.components {
+        definition.validate(&name)?;
+        let metadata = definition.metadata(&name)?;
+        catalog.insert(name, metadata);
+    }
+    let root = canonical.parent().ok_or("Missing data directory")?;
+    for (name, definition) in book.script_components {
+        let metadata = definition.resolve(&name, root)?.metadata;
+        if catalog.insert(name.clone(), metadata).is_some() {
+            return Err(format!("Duplicate component: {name}"));
+        }
+    }
+    Ok(catalog.into_values().collect())
 }
 
 pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Result<LoadedDoc, String> {

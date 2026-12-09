@@ -67,7 +67,7 @@ fn scripts_reject_infinite_loops_import_eval_bad_output_and_parameter_mismatch()
         assert!(load_document(&entry, &allowed()).is_err(), "{source}");
     }
     fs::write(&script, r#"[#{kind:"paragraph",spans:["Literal"]}]"#).unwrap();
-    fs::write(&entry, "@data(components.toml)\n@component[character-stats]{name=Hero,str=18}\n").unwrap();
+    fs::write(&entry, "@data(components.toml)\n@component[character-stats]{str=18}\n").unwrap();
     assert!(load_document(&entry, &allowed()).is_err());
 }
 
@@ -96,4 +96,139 @@ fn script_literal_text_is_escaped_in_html_and_table_is_supported() {
     let html = fs::read_to_string(out).unwrap();
     assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(!html.contains("<script>"));
+}
+
+#[test]
+fn typed_fields_apply_defaults_validate_inputs_and_inspect_without_execution() {
+    let f = Fixture::new();
+    let entry = f.sample();
+    let root = entry.parent().unwrap();
+    let data = root.join("components.toml");
+    let script = root.join("components/character-stats.rhai");
+    fs::write(&entry, "@data(components.toml)\n@component[character-stats]{name=Hero,str=1}\n").unwrap();
+    let doc = load_document(&entry, &allowed()).unwrap();
+    let grid = doc.blocks.iter().find_map(|block| match block {
+        Block::Grid(grid) => Some(grid), _ => None,
+    }).unwrap();
+    assert_eq!(plain_text(&grid.cells[0]), "STR  1 (-5)");
+    assert_eq!(plain_text(&grid.cells[1]), "DEX  10 (+0)");
+    fs::remove_file(&script).unwrap();
+    let catalog = sifr::parser::inspect_components(&data).unwrap();
+    assert_eq!(catalog[0].title.as_deref(), Some("Character Statistics"));
+    assert_eq!(catalog[0].version.as_deref(), Some("1.0.0"));
+    assert_eq!(catalog[0].fields["str"].kind, sifr::parser::FieldKind::Integer);
+    assert_eq!(catalog[0].fields["str"].default.as_ref().unwrap().as_integer(), Some(10));
+    assert!(!catalog[0].fields["str"].is_required());
+    assert!(catalog[0].fields["name"].is_required());
+    let result = Command::new(env!("CARGO_BIN_EXE_sifr")).arg("components").arg(&data).output().unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let metadata: toml::Value = toml::from_str(&String::from_utf8(result.stdout).unwrap()).unwrap();
+    assert_eq!(metadata["components"][0]["name"].as_str(), Some("character-stats"));
+    fs::write(&script, r#"[#{kind:"paragraph",spans:["Valid"]}]"#).unwrap();
+    for invocation in ["name=Hero,str=0", "name=Hero,str=31", "name=Hero,str=1.5",
+        "name=Hero,str=invalid", "name=Hero,extra=1", "str=10"] {
+        fs::write(&entry, format!("@data(components.toml)\n@component[character-stats]{{{invocation}}}\n")).unwrap();
+        assert!(load_document(&entry, &allowed()).is_err(), "{invocation}");
+    }
+    let original = fs::read_to_string(&data).unwrap();
+    for invalid in [
+        original.replace("default = 10", "default = 31"),
+        original.replace("min = 1", "min = 31"),
+        original.replace("default = 10", "default = \"10\""),
+        original.replace("version = \"1.0.0\"", "version = \"1.0.0\"\nparameters = ['name']"),
+    ] {
+        fs::write(&data, invalid).unwrap();
+        assert!(sifr::parser::inspect_components(&data).is_err());
+    }
+}
+
+#[test]
+fn typed_and_legacy_components_share_literal_input_contract() {
+    let f = Fixture::new();
+    let entry = f.0.join("main.sifr");
+    fs::write(f.0.join("components.toml"), r#"
+[components.card]
+cells = ["Count: {{count}}", "Mode: {{mode}}", "Visible: {{visible}}"]
+[components.card.fields.count]
+type = "integer"
+min = 1
+default = 2
+[components.card.fields.mode]
+type = "enum"
+choices = ["basic", "advanced"]
+default = "basic"
+[components.card.fields.visible]
+type = "boolean"
+default = true
+
+[script_components.typed]
+api = 1
+file = "typed.rhai"
+[script_components.typed.fields.price]
+type = "number"
+min = 0.0
+max = 100.0
+default = 2.5
+[script_components.typed.fields.visible]
+type = "boolean"
+default = true
+[script_components.typed.fields.note]
+type = "string"
+required = false
+
+[script_components.legacy]
+api = 1
+file = "legacy.rhai"
+parameters = ["number"]
+"#).unwrap();
+    fs::write(f.0.join("typed.rhai"), r#"
+if args.note != () || !args.visible || args.price * 2.0 != 5.0 { throw "Wrong typed values"; }
+[#{kind:"paragraph",spans:["Typed values"]}]
+"#).unwrap();
+    fs::write(f.0.join("legacy.rhai"), r#"[#{kind:"paragraph",spans:[args.number + "!"]}]"#).unwrap();
+    fs::write(&entry, "@data(components.toml)\n@component[card]{}\n@component[typed]{}\n@component[legacy]{number=007}\n").unwrap();
+    let doc = load_document(&entry, &allowed()).unwrap();
+    assert!(matches!(&doc.blocks[0], Block::Grid(g) if plain_text(&g.cells[0]) == "Count: 2"
+        && plain_text(&g.cells[1]) == "Mode: basic" && plain_text(&g.cells[2]) == "Visible: true"));
+    assert!(matches!(&doc.blocks[1], Block::Paragraph(s) if plain_text(s) == "Typed values"));
+    assert!(matches!(&doc.blocks[2], Block::Paragraph(s) if plain_text(s) == "007!"));
+    let catalog = sifr::parser::inspect_components(&f.0.join("components.toml")).unwrap();
+    assert_eq!(catalog.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["card", "legacy", "typed"]);
+    for invocation in ["@component[card]{mode=unknown}", "@component[card]{visible=yes}",
+        "@component[typed]{price=NaN}", "@component[typed]{price=inf}", "@component[typed]{price=101}"] {
+        fs::write(&entry, format!("@data(components.toml)\n{invocation}\n")).unwrap();
+        assert!(load_document(&entry, &allowed()).is_err(), "{invocation}");
+    }
+}
+
+#[test]
+fn expansion_is_repeatable_across_invocations_loads_and_processes() {
+    let f = Fixture::new();
+    let entry = f.sample();
+    let first = load_document(&entry, &allowed()).unwrap().blocks;
+    for _ in 0..5 {
+        assert_eq!(first, load_document(&entry, &allowed()).unwrap().blocks);
+    }
+    let mut previous = None;
+    for i in 0..3 {
+        let output = f.0.join(format!("repeat-{i}.html"));
+        let result = Command::new(env!("CARGO_BIN_EXE_sifr")).arg("compile").arg(&entry)
+            .args(["-f", "html", "--allow-scripts", "-o"]).arg(&output).output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        let bytes = fs::read(output).unwrap();
+        if let Some(previous) = &previous { assert_eq!(previous, &bytes); }
+        previous = Some(bytes);
+    }
+    let script = entry.parent().unwrap().join("components/character-stats.rhai");
+    fs::write(&script, r#"
+let count = 0;
+count += 1;
+[#{kind:"paragraph",spans:[count.to_string()]}]
+"#).unwrap();
+    let doc = load_document(&entry, &allowed()).unwrap();
+    assert_eq!(doc.blocks.iter().filter(|b| matches!(b, Block::Paragraph(s) if plain_text(s) == "1")).count(), 2);
+    for source in ["timestamp(); []", "rand(); []"] {
+        fs::write(&script, source).unwrap();
+        assert!(load_document(&entry, &allowed()).is_err());
+    }
 }

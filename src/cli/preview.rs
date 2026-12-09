@@ -4,7 +4,7 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use crate::parser::load_document;
 use crate::plugin::PluginRegistry;
@@ -52,7 +52,7 @@ async function update(){
 update();
 </script></body></html>"#;
 
-type Stamp = Option<(SystemTime, u64)>;
+type Stamp = super::FileStamp;
 
 struct State {
     input: PathBuf,

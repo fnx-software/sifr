@@ -22,6 +22,8 @@ pub struct Cli {
 pub enum Commands {
     /// List built-in starter templates and their advertised formats.
     Templates,
+    /// Inspect component metadata from a local TOML file without executing scripts.
+    Components { data_file: PathBuf },
     /// Create a project in a new directory from a built-in or local template.
     New {
         directory: PathBuf,
@@ -78,6 +80,8 @@ pub enum OutputFormat {
 }
 
 use std::fs;
+use std::hash::{Hash, Hasher};
+use std::io::Read;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -178,10 +182,22 @@ fn compile_inner(
     Ok((doc.watched_files, out_path, total.as_millis()))
 }
 
-fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
+type FileStamp = Option<(SystemTime, u64, Option<u64>)>;
+
+fn file_stamp(path: &Path) -> FileStamp {
     let meta = fs::metadata(path).ok()?;
     let mtime = meta.modified().ok()?;
-    Some((mtime, meta.len()))
+    // Rhai sources are bounded to 64 KiB. Include a content fingerprint so an
+    // editor restoring the mtime or doing a same-length edit still invalidates.
+    let digest = if path.extension().and_then(|s| s.to_str()) == Some("rhai") {
+        if !meta.is_file() { return None; }
+        let mut bytes = Vec::new();
+        fs::File::open(path).ok()?.take(65_537).read_to_end(&mut bytes).ok()?;
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut hash);
+        Some(hash.finish())
+    } else { None };
+    Some((mtime, meta.len(), digest))
 }
 
 pub fn run() {
@@ -189,7 +205,7 @@ pub fn run() {
     let cli = Cli::parse();
     let format = match &cli.command {
         Commands::Compile { format, .. } | Commands::Watch { format, .. } | Commands::Check { format, .. } => *format,
-        Commands::Preview { .. } | Commands::Templates | Commands::New { .. } => OutputFormat::Html,
+        Commands::Preview { .. } | Commands::Templates | Commands::Components { .. } | Commands::New { .. } => OutputFormat::Html,
     };
     let mut font_system = matches!(format, OutputFormat::Pdf | OutputFormat::Png).then(|| {
         let mut fonts = FontSystem::new();
@@ -211,6 +227,17 @@ pub fn run() {
                         template.title, template.description);
                 },
                 Err(error) => { eprintln!("Templates: {error}"); std::process::exit(1); }
+            }
+        }
+        Commands::Components { data_file } => {
+            #[derive(serde::Serialize)]
+            struct Catalog { components: Vec<crate::parser::ComponentMetadata> }
+            let result = crate::parser::inspect_components(&data_file).and_then(|components| {
+                toml::to_string_pretty(&Catalog { components }).map_err(|e| e.to_string())
+            });
+            match result {
+                Ok(catalog) => print!("{catalog}"),
+                Err(error) => { eprintln!("Components: {error}"); std::process::exit(1); }
             }
         }
         Commands::New { directory, template, template_dir } => {
@@ -253,31 +280,40 @@ pub fn run() {
         Commands::Watch { input, format, output, full_layout } => {
             let mut layout_cache = (!full_layout && matches!(format, OutputFormat::Pdf | OutputFormat::Png)).then(LayoutCache::default);
             let mut watched = vec![fs::canonicalize(&input).unwrap_or_else(|_| input.clone())];
+            let mut last_error = None;
+            let mut retry_at = Instant::now();
             match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), layout_cache.as_mut(), cli.timings, cli.allow_scripts) {
                 Ok((files, out, ms)) => {
                     watched = files;
                     println!("✅ تم البناء الأول خلال {ms}ms -> {}", out.display());
                 }
-                Err(e) => eprintln!("⚠️ {e}"),
+                Err(e) => {
+                    eprintln!("⚠️ {e}");
+                    last_error = Some(e);
+                    retry_at = Instant::now() + Duration::from_millis(750);
+                }
             }
-            let mut last_stamps: Vec<Option<(SystemTime, u64)>> = watched.iter().map(|p| file_stamp(p)).collect();
+            let mut last_stamps: Vec<FileStamp> = watched.iter().map(|p| file_stamp(p)).collect();
             println!("👀 جاري مراقبة {} ملفاً... Ctrl+C للإيقاف", watched.len());
             
             loop {
                 thread::sleep(Duration::from_millis(150));
-                let current_stamps: Vec<Option<(SystemTime, u64)>> = watched.iter().map(|p| file_stamp(p)).collect();
+                let current_stamps: Vec<FileStamp> = watched.iter().map(|p| file_stamp(p)).collect();
                 
-                if current_stamps != last_stamps {
+                if current_stamps != last_stamps || (last_error.is_some() && Instant::now() >= retry_at) {
                     thread::sleep(Duration::from_millis(40));
                     match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), layout_cache.as_mut(), cli.timings, cli.allow_scripts) {
                         Ok((files, out, ms)) => {
                             watched = files;
                             last_stamps = watched.iter().map(|p| file_stamp(p)).collect();
+                            last_error = None;
                             println!("🔄 تم التحديث خلال {ms}ms -> {}", out.display());
                         }
                         Err(e) => {
                             last_stamps = current_stamps;
-                            eprintln!("⚠️ {e}");
+                            if last_error.as_deref() != Some(e.as_str()) { eprintln!("⚠️ {e}"); }
+                            last_error = Some(e);
+                            retry_at = Instant::now() + Duration::from_millis(750);
                         }
                     }
                 }

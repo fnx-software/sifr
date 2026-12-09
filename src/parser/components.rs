@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use super::{Block, GridSpec, RichSpan, parse_inline_spans};
+use super::schema::{self, ComponentKind, ComponentMetadata, FieldDefinition, Fields};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -15,6 +16,10 @@ pub(super) struct ComponentDefinition {
     cells: Vec<String>,
     #[serde(default)]
     defaults: HashMap<String, String>,
+    fields: Option<Fields>,
+    title: Option<String>,
+    description: Option<String>,
+    version: Option<String>,
 }
 
 fn one_column() -> u8 { 1 }
@@ -72,24 +77,45 @@ impl ComponentDefinition {
         {
             return Err(format!("Invalid component definition: {name}"));
         }
-        let keys = self.parameters()?;
-        if self.defaults.keys().any(|key| !keys.contains(key)) {
-            return Err(format!("Unknown default parameter in component {name}"));
-        }
+        self.metadata(name)?;
         Ok(())
+    }
+
+    pub(super) fn metadata(&self, name: &str) -> Result<ComponentMetadata, String> {
+        let keys = self.parameters()?;
+        schema::validate_metadata(self.title.as_deref(), self.description.as_deref(), self.version.as_deref())?;
+        let fields = if let Some(fields) = &self.fields {
+            if !self.defaults.is_empty() || keys.len() != fields.len()
+                || keys.iter().any(|key| !fields.contains_key(key)) {
+                return Err(format!("Component {name} fields must match placeholders exactly; do not mix fields and defaults"));
+            }
+            schema::validate_fields(name, fields)?;
+            fields.clone()
+        } else {
+            if self.defaults.keys().any(|key| !keys.contains(key)) {
+                return Err(format!("Unknown default parameter in component {name}"));
+            }
+            // Legacy declarative definitions retain their original limits.
+            keys.into_iter().map(|key| {
+                let field = FieldDefinition::legacy(self.defaults.get(&key).cloned());
+                (key, field)
+            }).collect()
+        };
+        Ok(ComponentMetadata {
+            name: name.to_owned(), kind: ComponentKind::Declarative, api: 1,
+            title: self.title.clone(), description: self.description.clone(), version: self.version.clone(), fields,
+        })
     }
 
     pub(super) fn expand(&self, name: &str, params: &HashMap<String, String>) -> Result<Block, String> {
         self.validate(name)?;
-        let keys = self.parameters()?;
-        if params.keys().any(|key| !keys.contains(key)) {
-            return Err(format!("Unknown parameter for component {name}"));
-        }
+        let fields = self.metadata(name)?.fields;
+        let values = schema::bind_fields(name, &fields, params)?;
         let mut cells = Vec::with_capacity(self.cells.len());
         for cell in &self.cells {
             let spans = parse_inline_spans(cell).into_iter().map(|mut span: RichSpan| {
                 span.text = substitute(&span.text, |key| {
-                    params.get(key).or_else(|| self.defaults.get(key)).cloned()
+                    values.get(key).map(|value| value.literal())
                         .ok_or_else(|| format!("Missing parameter {key} for component {name}"))
                 })?;
                 Ok(span)
