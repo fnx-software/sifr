@@ -36,7 +36,11 @@ impl PageFlow<'_, '_> {
                 style.rtl = resolve_direction(&spans, parent.text_direction(self.theme.text_direction()), self.reading_order_rtl());
                 if let Block::Heading{level,..}=block {
                     let factor=match level {1=>1.5,2=>1.35,3=>1.2,_=>1.1};
-                    style.size*=factor; style.height*=factor;
+                    let base_size=self.theme.font_size*factor;
+                    let base_height=self.theme.line_height*factor;
+                    let p=self.theme.primitive(crate::primitives::heading_id(*level));
+                    (style.size,style.height)=p.metrics(base_size,base_height);
+                    style.color=p.color.unwrap_or(self.theme.text_color);
                     for span in &mut spans { span.bold=true; }
                 }
                 let lines=self.box_lines(&spans,width,style)?;
@@ -50,8 +54,10 @@ impl PageFlow<'_, '_> {
             }
             Block::Grid(grid)=>{
                 grid.validate()?;
-                let style=ObjectStyle{fill:Some(self.theme.card_bg),border_color:Some(self.theme.accent_color),
-                    border_width:1.0,padding:9.0,..ObjectStyle::default()};
+                let p=self.theme.primitive("grid");
+                let border=p.border_width.unwrap_or(1.0);
+                let style=ObjectStyle{fill:Some(p.background.unwrap_or(self.theme.card_bg)),border_color:(border>0.0).then_some(p.border_color.unwrap_or(self.theme.accent_color)),
+                    border_width:border,padding:p.padding.unwrap_or(9.0),text_color:p.color,..ObjectStyle::default()};
                 let children=grid.cells.iter().map(|spans|Block::Frame(FrameSpec{
                     style:style.clone(),columns:1,children:vec![Block::Paragraph(spans.clone())]
                 })).collect();

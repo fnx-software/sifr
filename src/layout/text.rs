@@ -215,6 +215,7 @@ impl<'a> WidthMeasurer<'a> {
             }
             for (index, a, b) in merged {
                 let Some(span) = spans.get(index) else { continue; };
+                let color=span.foreground.unwrap_or(color);
                 let thickness = (size / 18.0).max(0.5);
                 let baseline = y + run.line_y;
                 if span.strikethrough {

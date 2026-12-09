@@ -1,4 +1,5 @@
 mod blocks;
+mod primitives;
 mod design;
 mod flow;
 mod incremental;

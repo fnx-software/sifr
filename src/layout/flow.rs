@@ -2,9 +2,8 @@ use std::collections::HashMap;
 use cosmic_text::FontSystem;
 use crate::parser::{detect_rtl, resolve_direction, resolve_spans, validate_references, Block, LoadedDoc, Monster, RichSpan};
 use crate::theme::{PageNumberAlign, Theme};
-use super::{CircleObstacle, DrawCmd};
+use super::DrawCmd;
 use super::obstacles::Obstacle;
-use crate::parser::{FloatSpec, FloatSide, FloatShape};
 use super::line_break::{fit_prefix, INITIAL_HINT};
 use super::text::{spans_to_tokens, tokens_to_line_spans, RichToken, WidthMeasurer};
 
@@ -75,10 +74,14 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     }
 
     pub(super) fn draw_card(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        self.draw_card_color(x,y,w,h,self.theme.card_bg);
+    }
+
+    pub(super) fn draw_card_color(&mut self,x:f32,y:f32,w:f32,h:f32,color:[u8;3]) {
         if self.theme.effects.box_shadow.is_some_and(|shadow| shadow.visible()) {
             self.commands.push(DrawCmd::BoxShadow { x, y, w, h });
         }
-        self.commands.push(DrawCmd::Rect { x, y, w, h, color: self.theme.card_bg });
+        self.commands.push(DrawCmd::Rect { x, y, w, h, color });
     }
 
     pub(super) fn reading_order_rtl(&self) -> bool { self.column_rtl }
@@ -204,11 +207,13 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     }
 
     pub(super) fn line_style(&self, spans: &[RichSpan]) -> LineStyle {
-        LineStyle {
-            size: self.theme.font_size, height: self.theme.line_height,
-            color: self.theme.text_color,
-            rtl: self.paragraph_rtl(spans),
-        }
+        self.primitive_line_style("paragraph",spans,self.theme.font_size,self.theme.line_height,self.theme.text_color)
+    }
+
+    pub(super) fn primitive_line_style(&self,id:&str,spans:&[RichSpan],size:f32,height:f32,color:[u8;3])->LineStyle{
+        let p=self.theme.primitive(id);
+        let (size,height)=p.metrics(size,height);
+        LineStyle{size,height,color:p.color.unwrap_or(color),rtl:self.paragraph_rtl(spans)}
     }
 
     pub(super) fn span(&self, style: LineStyle, left_pad: f32, right_pad: f32) -> (f32, f32) {
@@ -235,7 +240,10 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         Some((end, tokens_to_line_spans(&tokens[start..end])))
     }
 
-    pub(super) fn emit(&mut self, spans: Vec<RichSpan>, start: f32, end: f32, style: LineStyle) {
+    pub(super) fn emit(&mut self, mut spans: Vec<RichSpan>, start: f32, end: f32, style: LineStyle) {
+        if !self.theme.primitives.0.is_empty() {
+            for span in &mut spans { span.foreground=self.theme.primitives.inline_color(span); }
+        }
         let decorations = if spans.iter().any(|span| span.strikethrough || span.link.is_some()) {
             self.measure.decorations(self.fonts, &spans, style.size, style.height, style.rtl, start, end, self.y, style.color)
         } else { Vec::new() };
@@ -300,170 +308,6 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         Ok(first_page)
     }
 
-    pub(super) fn heading(&mut self, level: u8, spans: &[RichSpan]) -> Result<Option<usize>, String> {
-        let theme = self.theme;
-        let (size_delta, height_delta, color) = match level {
-            1 => (11.0, 12.0, theme.accent_color),
-            2 => (7.0, 8.0, theme.accent_color),
-            3 => (4.0, 5.0, theme.text_color),
-            4 => (2.0, 3.0, theme.text_color),
-            _ => (0.5, 1.0, theme.accent_color),
-        };
-        let style = LineStyle { size: theme.font_size + size_delta, height: theme.line_height + height_delta,
-            color, rtl: self.paragraph_rtl(spans) };
-        self.ensure_room(style.height + 14.0)?;
-        let bold: Vec<_> = spans.iter().map(|span| RichSpan { bold: true, ..span.clone() }).collect();
-        let first_page = self.wrap(&bold, style, 0.0, 0.0, if level == 1 { 4.0 } else { 6.0 }, None)?;
-        if level == 1 {
-            // Avoid drawing the decoration below the page on a long heading.
-            if self.y + 2.0 <= self.bottom() {
-                let (left, right) = self.span(style, 0.0, 0.0);
-                if right > left {
-                    self.commands.push(DrawCmd::Rect { x: left, y: self.y,
-                        w: right - left, h: 2.0, color: theme.accent_color });
-                }
-            }
-            self.y += 14.0;
-        }
-        Ok(first_page)
-    }
-
-    fn circle(&mut self, cx: f32, cy: f32, r: f32, pad: f32) -> Result<(), String> {
-        if self.theme.columns != 1 {
-            return Err("Page-coordinate circle floats are not supported with multiple columns yet".into());
-        }
-        if !cx.is_finite() || !cy.is_finite() || !r.is_finite() || !pad.is_finite() || r <= 0.0 || pad < 0.0 {
-            return Err("Invalid circle geometry".to_string());
-        }
-        if cy < 0.0 { self.ensure_room(2.0 * r + 10.0)?; }
-        let actual = if cy < 0.0 { self.y + r + 10.0 } else { cy };
-        self.commands.push(DrawCmd::Circle { cx, cy: actual, r, color: self.theme.shape_color });
-        self.obstacles.push(Obstacle::Circle(CircleObstacle { cx, cy: actual, r, padding: pad }));
-        Ok(())
-    }
-
-    fn place_float(&mut self, spec: &FloatSpec) -> Result<(), String> {
-        spec.validate()?;
-        let available = self.column_width();
-        let width = spec.width;
-        if width + spec.padding + 80.0 > available {
-            return Err("Float must leave at least 80 points for flowing text".into());
-        }
-        let asset = spec.image.as_ref().map(|path| crate::assets::read_asset(std::path::Path::new(path))).transpose()?;
-        let height = match &asset {
-            Some(asset) => width * asset.height as f32 / asset.width as f32,
-            None => spec.height.unwrap_or(width),
-        };
-        if !height.is_finite() || height <= 0.0 {
-            return Err("Invalid float height".into());
-        }
-        // Serialize float placement rather than allowing overlapping floats.
-        self.clear_floats();
-        self.ensure_room(height + spec.padding)?;
-        let (left, right) = self.column_bounds();
-        let on_right = self.column_rtl == (spec.side == FloatSide::Start);
-        let x = if on_right { right - width } else { left };
-        let y = self.y;
-        if spec.shape == FloatShape::Circle {
-            let radius = width / 2.0;
-            self.commands.push(DrawCmd::Circle {
-                cx: x + radius, cy: y + radius, r: radius, color: self.theme.shape_color,
-            });
-            self.obstacles.push(Obstacle::Circle(CircleObstacle {
-                cx: x + radius, cy: y + radius, r: radius, padding: spec.padding,
-            }));
-        } else {
-            let command = if let Some(asset) = asset {
-                DrawCmd::Image { asset, x, y, w: width, h: height }
-            } else {
-                DrawCmd::Rect { x, y, w: width, h: height, color: self.theme.shape_color }
-            };
-            self.commands.push(command);
-            self.obstacles.push(Obstacle::Rect { x, y, w: width, h: height, padding: spec.padding });
-        }
-        Ok(())
-    }
-
-    fn statblock(&mut self, monster: &Monster) -> Result<(), String> {
-        let theme = self.theme;
-        for obstacle in &self.obstacles {
-            self.y = self.y.max(obstacle.bottom() + 16.0);
-        }
-        let pad = 14.0;
-        let width = self.column_width();
-        let text_width = width - 2.0 * pad;
-        let fields = [
-            (monster.name.clone(), true, false, theme.font_size + 4.0, theme.accent_color),
-            (monster.kind.clone(), false, true, theme.font_size - 1.5, theme.text_color),
-            (format!("AC: {}   |   HP: {}", monster.ac, monster.hp), true, false, theme.font_size - 0.5, theme.accent_color),
-            (monster.stats.clone(), false, false, theme.font_size - 2.0, theme.text_color),
-            (monster.action.clone(), false, false, theme.font_size - 1.0, theme.text_color),
-        ];
-        let mut rows = Vec::new();
-        let mut total = 28.0;
-        for (text, bold, italic, size, color) in fields {
-            let spans = [RichSpan { bold, italic, ..RichSpan::plain(text) }];
-            let style = LineStyle { size, height: theme.line_height.max(size + 2.0),
-                color, rtl: self.paragraph_rtl(&spans) };
-            let tokens = spans_to_tokens(&spans);
-            let mut i = 0;
-            let mut hint = INITIAL_HINT;
-            while i < tokens.len() {
-                let Some((next, line)) = self.fit(&tokens, i, text_width, style, hint) else {
-                    return Err("StatBlock contains text wider than its card".to_string());
-                };
-                total += style.height.max(24.0);
-                rows.push((line, style));
-                hint = next - i;
-                i = next;
-            }
-        }
-        let card_height = total.max(152.0);
-        self.ensure_room(card_height)?;
-        let top = self.y;
-        let (left, right) = self.column_bounds();
-        let (start, end) = (left + pad, right - pad);
-        self.draw_card(left, top, width, card_height);
-        for (y, h, color) in [(top, 3.5, theme.accent_color),
-            (top + card_height - 3.5, 3.5, theme.accent_color)] {
-            self.commands.push(DrawCmd::Rect { x: left, y, w: width, h, color });
-        }
-        self.y += pad;
-        for (line, style) in rows {
-            self.emit(line, start, end, style);
-            self.y += style.height.max(24.0);
-        }
-        self.y = top + card_height + 18.0;
-        Ok(())
-    }
-
-    fn image(&mut self, path: &str, requested: Option<f32>, caption: Option<&str>) -> Result<(), String> {
-        self.clear_floats();
-        let asset = crate::assets::read_asset(std::path::Path::new(path))?;
-        let available = self.column_width();
-        let ratio = asset.height as f32 / asset.width as f32;
-        let max_height = self.height - 2.0 * self.theme.margin - 12.0;
-        let requested = requested.unwrap_or(asset.width as f32);
-        if !requested.is_finite() || requested <= 0.0 { return Err("Invalid image width".into()); }
-        let width = requested.min(available).min(max_height / ratio);
-        let height = width * ratio;
-        self.ensure_room(height + 12.0)?;
-        let (left, _) = self.column_bounds();
-        self.commands.push(DrawCmd::Image {
-            asset, x: left + (available - width) / 2.0, y: self.y, w: width, h: height,
-        });
-        self.y += height + 6.0;
-        if let Some(caption) = caption.filter(|s| !s.is_empty()) {
-            let spans = [RichSpan { italic: true, ..RichSpan::plain(caption) }];
-            let mut style = self.line_style(&spans);
-            style.size *= 0.85;
-            self.wrap(&spans, style, 0.0, 0.0, 6.0, None)?;
-        } else {
-            self.y += 6.0;
-        }
-        Ok(())
-    }
-
     pub(super) fn push_block(
         &mut self, block: &Block, monsters: &HashMap<String, Monster>,
     ) -> Result<(), String> {
@@ -511,13 +355,10 @@ impl<'a, 'f> PageFlow<'a, 'f> {
                 }
             }
             Block::Paragraph(spans) => {
-                self.wrap(spans, self.line_style(spans), 0.0, 0.0, 9.0, None)?;
+                self.paragraph_block(spans)?;
             }
             Block::ListItem { ordered, index, spans } => {
-                let marker = if *ordered { format!("{index}.") } else { "•".to_string() };
-                let style = self.line_style(spans);
-                let (left, right) = if style.rtl { (0.0, 24.0) } else { (24.0, 0.0) };
-                self.wrap(spans, style, left, right, 4.0, Some(&marker))?;
+                self.list_item(*ordered,*index,spans)?;
             }
             Block::Circle { cx, cy, r, pad } => self.circle(*cx, *cy, *r, *pad)?,
             Block::StatBlock { id } => {
