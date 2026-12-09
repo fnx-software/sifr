@@ -7,6 +7,7 @@ use std::collections::HashMap;
 pub struct PluginRegistry {
     plugins: HashMap<String, Box<dyn Plugin>>,
     script_components: bool,
+    primitive_styles: crate::primitives::PrimitiveStyles,
 }
 
 impl PluginRegistry {
@@ -14,6 +15,7 @@ impl PluginRegistry {
         Self {
             plugins: HashMap::new(),
             script_components: false,
+            primitive_styles: Default::default(),
         }
     }
     
@@ -24,6 +26,13 @@ impl PluginRegistry {
     }
 
     pub(crate) fn allows_script_components(&self) -> bool { self.script_components }
+
+    /// Explicit native-host registration. This does not load external code.
+    pub fn register_primitive_styles(&mut self, styles: &crate::primitives::PrimitiveStyles) -> Result<(), String> {
+        self.primitive_styles.overlay(styles)
+    }
+
+    pub(crate) fn primitive_styles(&self) -> &crate::primitives::PrimitiveStyles { &self.primitive_styles }
 
     pub fn register<P: Plugin + 'static>(&mut self, plugin: P) {
         self.plugins.insert(plugin.name().to_string(), Box::new(plugin));

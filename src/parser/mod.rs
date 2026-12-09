@@ -84,6 +84,8 @@ struct MonsterBook {
     #[serde(default)]
     object_styles: design::Styles,
     #[serde(default)]
+    primitives: crate::primitives::PrimitiveStyles,
+    #[serde(default)]
     publication: Option<Publication>,
 }
 
@@ -165,6 +167,7 @@ pub fn inspect_components(data_file: &Path) -> Result<Vec<ComponentMetadata>, St
     let raw = std::fs::read_to_string(&canonical).map_err(|e| e.to_string())?;
     let book: MonsterBook = toml::from_str(&raw).map_err(|e| e.to_string())?;
     let mut catalog = std::collections::BTreeMap::new();
+    book.primitives.validate()?;
     for (name, style) in &book.object_styles {
         if !components::valid_name(name) { return Err(format!("Invalid object style name: {name}")); }
         style.validate()?;
@@ -223,7 +226,8 @@ pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginR
     };
     
     apply_page_kv(&mut theme, &page_overrides)?;
-    theme.validate()?;
+    let user_primitive_styles=std::mem::take(&mut theme.primitives);
+    user_primitive_styles.validate()?;
     let mut monsters = HashMap::new();
     let mut components = HashMap::new();
     let mut scripts = HashMap::new();
@@ -238,6 +242,7 @@ pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginR
             .map_err(|e| format!("Cannot read data file {}: {e}", canonical.display()))?;
         let book: MonsterBook = toml::from_str(&raw)
             .map_err(|e| format!("Invalid data file {}: {e}", canonical.display()))?;
+        theme.primitives.overlay(&book.primitives).map_err(|e|format!("{}: {e}",canonical.display()))?;
         if let Some(metadata) = book.publication {
             metadata.validate()?;
             if publication.replace(metadata).is_some() {
@@ -269,6 +274,9 @@ pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginR
         }
         watched_files.push(canonical);
     }
+    theme.primitives.overlay(plugin_registry.primitive_styles())?;
+    theme.primitives.overlay(&user_primitive_styles)?;
+    theme.validate()?;
     book::expand_notes(&mut blocks)?;
     // Both component kinds lower to existing document blocks before layout.
     // Never let an extension inject new source directives or renderer code.
