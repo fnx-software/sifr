@@ -86,6 +86,7 @@ fn collect<'a>(
             Block::Paragraph(spans) | Block::ListItem { spans, .. } =>
                 collect_refs(spans, top_level, refs)?,
             Block::Blockquote(inner) => collect(inner, false, anchors, refs)?,
+            Block::Frame(frame) => collect(&frame.children, false, anchors, refs)?,
             Block::Place(spec) => collect_refs(&spec.spans, false, refs)?,
             Block::SideNote(spec) => collect_refs(&spec.spans, false, refs)?,
             Block::Accordion(spec) => collect_refs(&spec.spans, false, refs)?,

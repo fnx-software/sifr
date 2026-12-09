@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use rhai::{Array, AST, Dynamic, Engine, ImmutableString, Map, OptimizationLevel, Scope, INT};
 use serde::Deserialize;
 use super::{Block, GridSpec, RichSpan, plain_text};
-use super::components::valid_name;
+use super::components::{valid_name, ComponentDefinition};
+use super::design::{self, FrameSpec, ObjectStyle, PathCommand, Styles, VectorPath, VectorSpec};
+use crate::plugin::PluginRegistry;
 use super::schema::{self, ComponentKind, ComponentMetadata, Fields, FieldDefinition, InputValue};
 
 pub(crate) const MAX_SCRIPT: usize = 64 * 1024;
@@ -44,7 +46,7 @@ pub(super) struct Program {
 
 impl Definition {
     pub(super) fn resolve(self, name: &str, root: &Path) -> Result<Program, String> {
-        if self.api != 1 || !valid_name(name) {
+        if !matches!(self.api, 1 | 2) || !valid_name(name) {
             return Err(format!("Invalid API version/name for script component {name}"));
         }
         let fields = match (self.parameters, self.fields) {
@@ -106,7 +108,8 @@ fn read_script(path: &Path) -> Result<String, String> {
 
 pub(super) struct Runtime {
     engine: Engine,
-    scripts: HashMap<PathBuf, AST>,
+    scripts: HashMap<(PathBuf,u32), AST>,
+    sources: HashMap<PathBuf,String>,
     digests: ScriptDigests,
     calls: usize,
     total_text: usize,
@@ -133,22 +136,32 @@ impl Runtime {
         }
         engine.on_print(|_| {});
         engine.on_debug(|_, _, _| {});
-        Self { engine, scripts: HashMap::new(), digests: ScriptDigests::new(), calls: 0, total_text: 0 }
+        Self { engine, scripts: HashMap::new(), sources: HashMap::new(), digests: ScriptDigests::new(), calls: 0, total_text: 0 }
     }
 
     pub(super) fn into_digests(self) -> ScriptDigests { self.digests }
 
     pub(super) fn expand(&mut self, name: &str, program: &Program,
-        params: &HashMap<String, String>, watched: &mut Vec<PathBuf>) -> Result<Vec<Block>, String> {
+        params: &HashMap<String, String>, watched: &mut Vec<PathBuf>, styles: &Styles) -> Result<Vec<Block>, String> {
         self.calls += 1;
         if self.calls > MAX_CALLS { return Err("Document exceeds 256 script component invocations".into()); }
         let values = schema::bind_fields(name, &program.metadata.fields, params)?;
         let path = script_path(program)?;
-        if !self.scripts.contains_key(&path) {
-            let source = read_script(&path)?;
-            let ast = self.engine.compile(&source).map_err(|e| format!("Script component {name}: {e}"))?;
-            self.digests.insert(path.clone(), script_digest(source.as_bytes()));
-            self.scripts.insert(path.clone(), ast);
+        // Rhai counts nested entries cumulatively. API v2 needs a larger but
+        // finite aggregate value budget; the decoder still enforces every
+        // per-node field/geometry limit and document-wide output budget.
+        let api=program.metadata.api;
+        self.engine.set_max_map_size(if api==2 { 2048 } else { 64 });
+        self.engine.set_max_array_size(if api==2 { 2048 } else { 128 });
+        if !self.sources.contains_key(&path) {
+            let source=read_script(&path)?;
+            self.digests.insert(path.clone(),script_digest(source.as_bytes()));
+            self.sources.insert(path.clone(),source);
+        }
+        let key=(path.clone(),api);
+        if !self.scripts.contains_key(&key) {
+            let ast=self.engine.compile(&self.sources[&path]).map_err(|e|format!("Script component {name}: {e}"))?;
+            self.scripts.insert(key.clone(),ast);
         }
         let mut args = Map::new();
         // No shared scope or host I/O/randomness/time APIs: identical script bytes
@@ -165,11 +178,11 @@ impl Runtime {
         }
         let mut scope = Scope::new();
         scope.push_constant("args", args);
-        let result: Array = self.engine.eval_ast_with_scope(&mut scope, &self.scripts[&path])
+        let result: Array = self.engine.eval_ast_with_scope(&mut scope, &self.scripts[&key])
             .map_err(|e| format!("Script component {name}: {e}"))?;
         let mut budget = MAX_CALL_TEXT.min(MAX_TOTAL_TEXT.saturating_sub(self.total_text));
         let initial = budget;
-        let blocks = decode_blocks(result, &mut budget)
+        let blocks = decode_blocks(result, &mut budget, program.metadata.api, styles, 0)
             .map_err(|e| format!("Script component {name}: {e}"))?;
         self.total_text += initial - budget;
         watched.push(path);
@@ -247,7 +260,8 @@ fn cells(value: Dynamic, min: usize, max: usize, budget: &mut usize) -> Result<V
     array(value, min, max)?.into_iter().map(|cell| spans(cell, budget)).collect()
 }
 
-fn decode_blocks(values: Array, budget: &mut usize) -> Result<Vec<Block>, String> {
+fn decode_blocks(values: Array, budget: &mut usize, api: u32, styles: &Styles, depth: usize) -> Result<Vec<Block>, String> {
+    if depth >= design::MAX_DEPTH { return Err("Script container nesting exceeds 8".into()); }
     if values.is_empty() || values.len() > 32 { return Err("Script must return 1–32 blocks".into()); }
     let mut blocks = Vec::with_capacity(values.len());
     for value in values {
@@ -275,10 +289,203 @@ fn decode_blocks(values: Array, budget: &mut usize) -> Result<Vec<Block>, String
                 }
                 Block::Table { headers, rows }
             }
-            _ => return Err(format!("Unsupported script output block {kind}; use paragraph, heading, grid or table")),
+            "component" if api == 2 => {
+                let name = text(take(&mut object, "name")?)?;
+                if !valid_name(&name) { return Err("Invalid nested component name".into()); }
+                let args = map(take(&mut object, "args")?)?;
+                if args.len() > schema::MAX_FIELDS { return Err("Too many nested arguments".into()); }
+                let mut params = HashMap::new();
+                for (key, value) in args {
+                    let value = literal(value)?;
+                    if !valid_name(key.as_str()) || value.is_empty() || value.len()>2048 || value.chars().any(char::is_control) {
+                        return Err("Invalid nested component argument".into());
+                    }
+                    *budget = budget.checked_sub(value.len()).ok_or("Script output text budget exceeded")?;
+                    params.insert(key.to_string(), value);
+                }
+                Block::Component { name, params }
+            }
+            "container" | "frame" if api == 2 => {
+                let style = match object.remove("style") {
+                    Some(value) => {
+                        let name = text(value)?;
+                        styles.get(&name).cloned().ok_or_else(|| format!("Unknown object style: {name}"))?
+                    }
+                    None => ObjectStyle::default(),
+                };
+                let columns = match object.remove("columns") { Some(v) => integer(v,1,4)? as u8, None=>1 };
+                let children = decode_blocks(array(take(&mut object,"children")?,1,32)?, budget, api, styles, depth+1)?;
+                Block::Frame(FrameSpec { style, columns, children })
+            }
+            "vector" | "svg" if api == 2 => Block::Vector(decode_vector(&mut object, budget)?),
+            _ => return Err(format!("Unsupported script output block {kind} for API {api}")),
         };
         finish(object)?;
         blocks.push(block);
     }
     Ok(blocks)
+}
+
+
+fn literal(value: Dynamic) -> Result<String, String> {
+    if value.is::<ImmutableString>() { text(value) }
+    else if value.is::<INT>() { Ok(value.cast::<INT>().to_string()) }
+    else if value.is::<bool>() { Ok(value.cast::<bool>().to_string()) }
+    else if value.is::<rhai::FLOAT>() {
+        let n = value.cast::<rhai::FLOAT>();
+        if !n.is_finite() { return Err("Nonfinite nested argument".into()); }
+        Ok(n.to_string())
+    } else { Err("Nested argument must be a string, integer, number or boolean".into()) }
+}
+
+fn coordinate(value: Dynamic) -> Result<f32, String> {
+    let n = if value.is::<INT>() { value.cast::<INT>() as f64 }
+        else { value.try_cast::<rhai::FLOAT>().ok_or("Expected numeric coordinate")? };
+    if !n.is_finite() || !(-4096.0..=4096.0).contains(&n) { return Err("Vector number is outside bounded range".into()); }
+    Ok(n as f32)
+}
+
+fn rgb(value: Dynamic) -> Result<[u8;3], String> {
+    let mut result = [0;3];
+    for (i, v) in array(value,3,3)?.into_iter().enumerate() { result[i] = integer(v,0,255)? as u8; }
+    Ok(result)
+}
+
+fn decode_vector(object: &mut Map, budget: &mut usize) -> Result<VectorSpec,String> {
+    let width = coordinate(take(object,"width")?)?;
+    let height = coordinate(take(object,"height")?)?;
+    let alt = text(take(object,"alt")?)?;
+    *budget = budget.checked_sub(alt.len()).ok_or("Script output text budget exceeded")?;
+    if let Some(source)=object.remove("source") {
+        let source=text(source)?;
+        *budget=budget.checked_sub(source.len()).ok_or("Script output text budget exceeded")?;
+        return design::parse_svg_xml(&source,width,height,alt);
+    }
+    let mut paths = Vec::new();
+    for value in array(take(object,"paths")?,1,design::MAX_PATHS)? {
+        let mut path = map(value)?;
+        let kind = text(take(&mut path,"kind")?)?;
+        let fill = path.remove("fill").map(rgb).transpose()?;
+        let stroke = path.remove("stroke").map(rgb).transpose()?;
+        let stroke_width = path.remove("stroke_width").map(coordinate).transpose()?.unwrap_or(if stroke.is_some(){1.0}else{0.0});
+        let opacity = path.remove("opacity").map(coordinate).transpose()?.unwrap_or(1.0);
+        let mut n = |key| coordinate(take(&mut path,key)?);
+        let commands = match kind.as_str() {
+            "rect" => {
+                let (x,y,w,h) = (n("x")?,n("y")?,n("width")?,n("height")?);
+                if w<=0.0 || h<=0.0 { return Err("Invalid rectangle size".into()); }
+                design::rectangle(x,y,w,h)
+            }
+            "ellipse" | "circle" => {
+                let (x,y) = (n("cx")?,n("cy")?);
+                let (rx,ry) = if kind=="circle" { let r=n("r")?;(r,r) } else {(n("rx")?,n("ry")?)};
+                if rx<=0.0 || ry<=0.0 { return Err("Invalid ellipse radius".into()); }
+                design::ellipse(x,y,rx,ry)
+            }
+            "line" => {
+                let (x1,y1,x2,y2)=(n("x1")?,n("y1")?,n("x2")?,n("y2")?);
+                if stroke.is_none() || fill.is_some() || (x1==x2 && y1==y2) { return Err("Line requires a stroke and distinct endpoints".into()); }
+                vec![PathCommand::Move(x1,y1),PathCommand::Line(x2,y2)]
+            }
+            "path" => {
+                let d=text(take(&mut path,"d")?)?;
+                *budget = budget.checked_sub(d.len()).ok_or("Script output text budget exceeded")?;
+                design::parse_svg_path(&d)?
+            }
+            "polygon" => {
+                let mut commands=Vec::new();
+                for value in array(take(&mut path,"points")?,3,64)? {
+                    let point=array(value,2,2)?;
+                    let x=coordinate(point[0].clone())?;
+                    let y=coordinate(point[1].clone())?;
+                    commands.push(if commands.is_empty(){PathCommand::Move(x,y)}else{PathCommand::Line(x,y)});
+                }
+                commands.push(PathCommand::Close);
+                commands
+            }
+            _ => return Err(format!("Unsupported vector shape: {kind}")),
+        };
+        finish(path)?;
+        paths.push(VectorPath { commands,fill,stroke,stroke_width,opacity });
+    }
+    let vector=VectorSpec{width,height,alt,paths};
+    vector.validate()?;
+    Ok(vector)
+}
+
+/// All composition is host-side lowering, never interpreter callbacks or code
+/// interpolation. Global budgets apply across scripts and nested invocations.
+pub(super) struct Expander<'a> {
+    components: &'a HashMap<String,ComponentDefinition>,
+    scripts: &'a HashMap<String,Program>,
+    styles: &'a Styles,
+    registry: &'a PluginRegistry,
+    watched: &'a mut Vec<PathBuf>,
+    runtime: Option<Runtime>,
+    stack: Vec<String>,
+    nodes: usize,
+    calls: usize,
+    segments: usize,
+    vector_pixels: u64,
+    graphics: usize,
+}
+
+impl<'a> Expander<'a> {
+    pub(super) fn new(components: &'a HashMap<String,ComponentDefinition>, scripts: &'a HashMap<String,Program>,
+        styles: &'a Styles, registry: &'a PluginRegistry, watched: &'a mut Vec<PathBuf>) -> Self {
+        Self { components,scripts,styles,registry,watched,runtime:None,stack:Vec::new(),nodes:0,calls:0,segments:0,vector_pixels:0,graphics:0 }
+    }
+
+    pub(super) fn expand(&mut self, block: Block, output: &mut Vec<Block>) -> Result<(),String> {
+        self.lower(block,output,0)
+    }
+
+    pub(super) fn into_digests(self) -> ScriptDigests {
+        self.runtime.map(Runtime::into_digests).unwrap_or_default()
+    }
+
+    fn lower(&mut self, block: Block, output: &mut Vec<Block>, depth: usize) -> Result<(),String> {
+        if depth > design::MAX_DEPTH { return Err("Component composition exceeds depth 8".into()); }
+        if depth>0 {
+            self.nodes+=1;
+            if self.nodes>4096 { return Err("Expanded component node budget exceeded".into()); }
+        }
+        match block {
+            Block::Component { name,params } => {
+                self.calls+=1;
+                if self.calls>1024 { return Err("Component invocation budget exceeded".into()); }
+                if self.stack.contains(&name) { return Err(format!("Component cycle: {} -> {name}", self.stack.join(" -> "))); }
+                self.stack.push(name.clone());
+                let blocks = if let Some(def)=self.components.get(&name) {
+                    vec![def.expand(&name,&params,self.styles)?]
+                } else if let Some(program)=self.scripts.get(&name) {
+                    if !self.registry.allows_script_components() {
+                        return Err(format!("Script component {name} requires explicit --allow-scripts (trusted project only)"));
+                    }
+                    self.runtime.get_or_insert_with(Runtime::new).expand(&name,program,&params,self.watched,self.styles)?
+                } else { return Err(format!("Unknown component: {name}")); };
+                for child in blocks { self.lower(child,output,depth+1)?; }
+                self.stack.pop();
+            }
+            Block::Frame(mut frame) => {
+                let mut children=Vec::new();
+                for child in frame.children { self.lower(child,&mut children,depth+1)?; }
+                frame.children=children;
+                frame.validate(0)?;
+                output.push(Block::Frame(frame));
+            }
+            Block::Vector(vector) => {
+                vector.validate()?;
+                self.segments+=vector.paths.iter().map(|p|p.commands.len()).sum::<usize>();
+                self.graphics+=1;
+                self.vector_pixels+=((vector.width*2.0).ceil() as u64)*((vector.height*2.0).ceil() as u64);
+                if self.segments>32768 || self.graphics>256 || self.vector_pixels>32_000_000 {
+                    return Err("Document vector geometry/raster budget exceeded".into());
+                }
+                output.push(Block::Vector(vector));
+            }
+            other=>output.push(other),
+        }
+        Ok(())
+    }
 }

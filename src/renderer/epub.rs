@@ -115,6 +115,9 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         ));
     }
     
+    fn has_svg(blocks:&[Block])->bool {
+        blocks.iter().any(|b| match b { Block::Vector(_)=>true,Block::Frame(f)=>has_svg(&f.children),_=>false })
+    }
     for (i, (title, cblocks)) in chapters.iter().enumerate() {
         let fname = format!("chapter_{}.xhtml", i + 1);
         let id = format!("ch{}", i + 1);
@@ -127,7 +130,8 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
         );
         zip.start_file(format!("OEBPS/{fname}"), deflated).map_err(|e| e.to_string())?;
         zip.write_all(xhtml.as_bytes()).map_err(|e| e.to_string())?;
-        manifest_items.push_str(&format!("    <item id=\"{id}\" href=\"{fname}\" media-type=\"application/xhtml+xml\"/>\n"));
+        let properties = if has_svg(cblocks) { " properties=\"svg\"" } else { "" };
+        manifest_items.push_str(&format!("    <item id=\"{id}\" href=\"{fname}\" media-type=\"application/xhtml+xml\"{properties}/>\n"));
         spine_items.push_str(&format!("    <itemref idref=\"{id}\"/>\n"));
         nav_links.push_str(&format!("      <li><a href=\"{fname}\">{}</a></li>\n", esc_xml(title)));
     }

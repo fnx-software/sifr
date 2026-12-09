@@ -563,3 +563,7 @@ Use `sifr templates`, `sifr new my-book --template novel`, then `sifr compile my
 ### Programmable components (development)
 
 Create a local project with `sifr new my-characters --template-dir example/component-pack`, then `sifr compile my-characters/main.sifr -f pdf --allow-scripts`. A developer writes a Rhai component program returning existing document blocks; authors only supply `@component` parameters. Script execution is opt-in for trusted projects. See [programmable components](docs/programmed-components.md).
+
+### Advanced programmable components (API v2 development)
+
+Use named object styles, nested components, atomic containers and validated vector/SVG geometry. Try `sifr new advanced-cards --template-dir example/advanced-component-pack`, then `sifr preview advanced-cards/main.sifr -f pdf --allow-scripts`. See [advanced component design](docs/advanced-components.md) for the bounded contract and format fallbacks.

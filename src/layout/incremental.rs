@@ -155,6 +155,27 @@ mod tests {
     }
 
     #[test]
+    fn styled_component_geometry_and_nested_edits_match_full_layout() {
+        use crate::parser::{FrameSpec,ObjectStyle,VectorSpec,VectorPath,PathCommand};
+        let vector=Block::Vector(VectorSpec{width:40.0,height:24.0,alt:"Emblem".into(),paths:vec![
+            VectorPath{commands:vec![PathCommand::Move(2.0,2.0),PathCommand::Line(38.0,2.0),PathCommand::Line(20.0,22.0),PathCommand::Close],
+                fill:Some([120,20,30]),stroke:None,stroke_width:0.0,opacity:1.0}
+        ]});
+        let frame=Block::Frame(FrameSpec{style:ObjectStyle{fill:Some([230,220,210]),..ObjectStyle::default()},
+            columns:2,children:vec![paragraph("Old card"),vector]});
+        let mut doc=document(vec![paragraph("Prefix"),Block::PageBreak,frame,paragraph("Tail")]);
+        let mut fonts=FontSystem::new();
+        let mut cache=LayoutCache::default();
+        assert_eq!(assert_parity(&mut cache,&doc,&mut fonts).reused_blocks,0);
+        assert_eq!(assert_parity(&mut cache,&doc,&mut fonts).reused_blocks,4);
+        if let Block::Frame(frame)=&mut doc.blocks[2] {
+            frame.style.padding=15.0;
+            frame.children[0]=paragraph("Updated card in Arabic العربية");
+        }
+        assert_eq!(assert_parity(&mut cache,&doc,&mut fonts).reused_blocks,2);
+    }
+
+    #[test]
     fn unchanged_and_tail_edits_reuse_exact_prefix() {
         let mut fonts = FontSystem::new();
         let mut cache = LayoutCache::default();

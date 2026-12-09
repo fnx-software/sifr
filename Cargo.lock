@@ -830,6 +830,7 @@ dependencies = [
  "cosmic-text",
  "krilla",
  "rhai",
+ "roxmltree",
  "serde",
  "tiny-skia",
  "toml",

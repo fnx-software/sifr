@@ -111,9 +111,12 @@ impl<'a> Builder<'a> {
 
     fn paragraph(&mut self, spans: &[RichSpan], style: &str, anchor: Option<&str>) -> Result<String, String> {
         let rtl = resolve_direction(spans, self.doc.theme.text_direction(), self.rtl);
-        // Logical start avoids the legacy left/right mirroring behavior
-        // in Word-compatible readers when w:bidi is enabled.
-        let align = "start";
+        self.paragraph_aligned(spans, style, anchor, rtl, "start")
+    }
+
+    fn paragraph_aligned(&mut self, spans: &[RichSpan], style: &str, anchor: Option<&str>,
+        rtl: bool, align: &str) -> Result<String, String> {
+        // Logical alignment avoids left/right mirroring under w:bidi.
         let bidi = u8::from(rtl);
         let mut result = format!("<w:p><w:pPr><w:pStyle w:val=\"{style}\"/><w:bidi w:val=\"{bidi}\"/><w:jc w:val=\"{align}\"/></w:pPr>");
         let bookmark = anchor.and_then(|id| self.anchors.get(id)).cloned();
@@ -165,6 +168,11 @@ impl<'a> Builder<'a> {
     fn image(&mut self, path: &str, alt: &str, width: Option<f32>, caption: Option<&str>) -> Result<String, String> {
         ensure_xml(alt)?;
         let asset = read_asset(Path::new(path))?;
+        self.image_asset(asset,alt,width,caption)
+    }
+
+    fn image_asset(&mut self, asset:RasterAsset, alt:&str, width:Option<f32>, caption:Option<&str>)->Result<String,String>{
+        ensure_xml(alt)?;
         let ratio = asset.height as f32 / asset.width as f32;
         let (_, page_height) = self.doc.theme.page_dimensions();
         let w = width.unwrap_or(asset.width as f32).min(self.column_width)
@@ -190,6 +198,76 @@ impl<'a> Builder<'a> {
         Ok(out)
     }
 
+    fn frame(&mut self, frame:&crate::parser::FrameSpec)->Result<String,String>{
+        frame.validate(0)?;
+        let style=&frame.style;
+        let columns=usize::from(frame.columns);
+        let inner=self.column_width-2.0*style.inset();
+        let cell=(inner-style.gap*(columns-1) as f32)/columns as f32;
+        if cell<12.0 { return Err("DOCX component container is too narrow".into()); }
+        let original=self.column_width;
+        let outer_width=twip(original);
+        let padding=twip(style.padding);
+        let blend=|rgb:[u8;3]|{
+            let bg=self.doc.theme.page_bg;
+            let mut out=[0;3];
+            for i in 0..3 {out[i]=(rgb[i] as f32*style.opacity+bg[i] as f32*(1.0-style.opacity)).round() as u8;}
+            color(out)
+        };
+        let mut props=String::new();
+        if let Some(ink)=style.border_color {
+            let size=(style.border_width*8.0).round().max(2.0) as u32;
+            props.push_str("<w:tcBorders>");
+            for edge in ["top","left","bottom","right"] {
+                write!(props,"<w:{edge} w:val=\"single\" w:sz=\"{size}\" w:color=\"{}\"/>",blend(ink)).unwrap();
+            }
+            props.push_str("</w:tcBorders>");
+        }
+        if let Some(fill)=style.fill { write!(props,"<w:shd w:val=\"clear\" w:fill=\"{}\"/>",blend(fill)).unwrap(); }
+        props.push_str("<w:tcMar>");
+        for edge in ["top","left","bottom","right"] { write!(props,"<w:{edge} w:w=\"{padding}\" w:type=\"dxa\"/>").unwrap(); }
+        props.push_str("</w:tcMar>");
+        let bidi=if self.rtl {"<w:bidiVisual/>"}else{"<w:bidiVisual w:val=\"0\"/>"};
+        let mut out=format!("<w:tbl><w:tblPr>{bidi}<w:tblW w:w=\"{outer_width}\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"{outer_width}\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"{outer_width}\" w:type=\"dxa\"/>{props}</w:tcPr>");
+        let cell_width=twip(cell);
+        let gap=twip(style.gap/2.0);
+        write!(out,"<w:tbl><w:tblPr>{bidi}<w:tblW w:w=\"{}\" w:type=\"dxa\"/><w:tblCellSpacing w:w=\"{gap}\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>",twip(inner)).unwrap();
+        for _ in 0..columns {write!(out,"<w:gridCol w:w=\"{cell_width}\"/>").unwrap();}
+        out.push_str("</w:tblGrid>");
+        for row in frame.children.chunks(columns) {
+            out.push_str("<w:tr><w:trPr><w:cantSplit/></w:trPr>");
+            for i in 0..columns {
+                write!(out,"<w:tc><w:tcPr><w:tcW w:w=\"{cell_width}\" w:type=\"dxa\"/></w:tcPr>").unwrap();
+                if let Some(child)=row.get(i){
+                    self.column_width=cell;
+                    let result=match child {
+                        Block::Paragraph(spans) => {
+                            let rtl = resolve_direction(spans, style.text_direction(self.doc.theme.text_direction()), self.rtl);
+                            self.paragraph_aligned(&crate::parser::styled_spans(spans,style), "Normal", None, rtl, style.align.as_str())
+                        }
+                        Block::Heading{spans,level,..} => {
+                            let rtl = resolve_direction(spans, style.text_direction(self.doc.theme.text_direction()), self.rtl);
+                            self.paragraph_aligned(&crate::parser::styled_spans(spans,style), &format!("Heading{}",level), None, rtl, style.align.as_str())
+                        }
+                        Block::Vector(spec)=>self.image_asset(super::vector::asset(spec)?,&spec.alt,Some(spec.width),None)
+                            .map(|s|s.replace("<w:jc w:val=\"center\"/>",&format!("<w:jc w:val=\"{}\"/>",style.align.as_str()))),
+                        other=>self.block(other),
+                    };
+                    self.column_width=original;
+                    let result=result?;
+                    let ends_with_paragraph=result.ends_with("</w:p>");
+                    out.push_str(&result);
+                    if !ends_with_paragraph { out.push_str("<w:p/>"); }
+                } else { out.push_str("<w:p/>"); }
+                out.push_str("</w:tc>");
+            }
+            out.push_str("</w:tr>");
+        }
+        out.push_str("</w:tbl><w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/></w:pPr></w:p></w:tc></w:tr></w:tbl>");
+        let spacer=|points:f32|if points>0.0 { format!("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{}\" w:lineRule=\"exact\"/></w:pPr></w:p>",twip(points).max(1)) } else { String::new() };
+        Ok(format!("{}{out}{}",spacer(style.margin_before),spacer(style.margin_after)))
+    }
+
     fn block(&mut self, block: &Block) -> Result<String, String> {
         match block {
             Block::Heading { level, spans, anchor } =>
@@ -205,6 +283,8 @@ impl<'a> Builder<'a> {
                 data.extend_from_slice(rows);
                 self.table(&data, true)
             }
+            Block::Frame(frame) => self.frame(frame),
+            Block::Vector(spec) => self.image_asset(super::vector::asset(spec)?, &spec.alt, Some(spec.width), None),
             Block::Grid(grid) => {
                 let columns = usize::from(grid.columns);
                 let data: Vec<_> = grid.cells.chunks(columns).map(|row| {

@@ -76,6 +76,7 @@ fn export_pngs(
                     paint.quality = tiny_skia::FilterQuality::Bilinear;
                     pixmap.draw_pixmap(0, 0, image.as_ref(), &paint, transform, None);
                 }
+                DrawCmd::Vector { spec, x, y, scale: local } => super::vector::raster(&mut pixmap,spec,*x*scale,*y*scale,*local*scale)?,
                 DrawCmd::BoxShadow { x, y, w, h } => {
                     if let Some(image) = shadows::box_shadow(&doc.theme, *x, *y, *w, *h)? {
                         pixmap.draw_pixmap(image.x, image.y, image.pixmap.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), None);

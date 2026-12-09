@@ -293,6 +293,7 @@ pub(crate) fn render_document(
                     surface.draw_image(image, size);
                     surface.pop();
                 }
+                DrawCmd::Vector { spec, x, y, scale } => super::vector::pdf(&mut surface,spec,*x,*y,*scale)?,
                 DrawCmd::BoxShadow { x, y, w, h } => {
                     if let Some(image) = shadows::box_shadow(&doc.theme, *x, *y, *w, *h)? {
                         draw_shadow(&mut surface, image)?;

@@ -39,6 +39,7 @@ fn spans_to_html(spans: &[RichSpan], anchor_paths: Option<&HashMap<String, Strin
             let mapped = url.strip_prefix('#').and_then(|id| anchor_paths.and_then(|paths| paths.get(id))).map(String::as_str).unwrap_or(url);
             s = format!("<a href=\"{}\">{}</a>", esc_xml(mapped), s);
         }
+        if let Some(color) = sp.foreground { s = format!("<span style=\"color:{}\">{s}</span>",rgb_hex(color)); }
         out.push_str(&s);
     }
     out
@@ -81,6 +82,7 @@ pub(crate) fn doc_is_rtl(doc: &LoadedDoc) -> bool {
         Block::Heading { spans, .. } | Block::Paragraph(spans) | Block::ListItem { spans, .. } =>
             first_strong_direction(spans),
         Block::StatBlock { id } => doc.monsters.get(id).and_then(|m| first_strong_direction(&[RichSpan::plain(&m.name)])),
+        Block::Frame(_) => crate::parser::first_direction(b),
         _ => None,
     }).unwrap_or(false)
 }
@@ -100,6 +102,10 @@ pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
 .book-page {{ max-width: 740px; margin: 0 auto; }}
 .sifr-float-shape {{ background: {shape}; }}
 .sifr-grid {{ clear: both; margin-block: 1em; }}
+.sifr-frame {{ box-sizing:border-box; clear:both; min-width:0; overflow-wrap:anywhere; break-inside:avoid; }}
+.sifr-frame > div {{ min-width:0; }}
+.sifr-vector svg {{ vertical-align:top; max-width:100%; height:auto; }}
+.sifr-frame > div > p, .sifr-frame > div > h1, .sifr-frame > div > h2, .sifr-frame > div > h3, .sifr-frame > div > h4, .sifr-frame > div > h5 {{ margin:0; border:0; padding:0; }}
 .sifr-accordion {{ clear: both; background: {card}; padding: 0.8em 1em; margin-block: 1em; }}
 .sifr-accordion summary {{ cursor: pointer; font-weight: bold; }}
 .sifr-accordion summary:focus-visible {{ outline: 2px solid {acc}; outline-offset: 4px; }}
@@ -329,6 +335,31 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         }
                         body.push_str("</tbody></table></figure>\n");
                     }
+                    Block::Frame(frame) => {
+                        let style=&frame.style;
+                        let color=|c:[u8;3]|format!("rgba({},{},{},{})",c[0],c[1],c[2],style.opacity);
+                        let fill=style.fill.map(color).unwrap_or_else(||"transparent".into());
+                        let border=style.border_color.map(color).unwrap_or_else(||"transparent".into());
+                        let direction=if document_rtl {"rtl"}else{"ltr"};
+                        body.push_str(&format!("<div class=\"sifr-frame\" dir=\"{direction}\" style=\"display:grid;grid-template-columns:repeat({},minmax(0,1fr));gap:{}pt;padding:{}pt;border:{}pt solid {border};background:{fill};margin-top:{}pt;margin-bottom:{}pt;text-align:{}\">",
+                            frame.columns,style.gap,style.padding,style.border_width,style.margin_before,style.margin_after,style.align.as_str()));
+                        for child in &frame.children {
+                            let child=match child {
+                                Block::Paragraph(s)=>Block::Paragraph(crate::parser::styled_spans(s,style)),
+                                Block::Heading{level,spans,anchor}=>Block::Heading{level:*level,spans:crate::parser::styled_spans(spans,style),anchor:anchor.clone()},
+                                other=>other.clone()
+                            };
+                            body.push_str("<div>");
+                            // Override direct text only. Nested frames retain their own styles and the document's grid order.
+                            let child_dir = if matches!(&child, Block::Paragraph(_) | Block::Heading { .. }) {
+                                style.text_direction(forced_dir)
+                            } else { forced_dir };
+                            body.push_str(&blocks_to_html_body(std::slice::from_ref(&child),monsters,child_dir,anchor_paths,interactive,document_rtl));
+                            body.push_str("</div>");
+                        }
+                        body.push_str("</div>\n");
+                    }
+                    Block::Vector(spec) => { body.push_str("<div class=\"sifr-vector\">"); body.push_str(&super::vector::svg(spec)); body.push_str("</div>\n"); }
                     Block::Grid(grid) => {
                         body.push_str(&format!("<div class=\"sifr-grid\" style=\"display:grid;grid-template-columns:repeat({},minmax(0,1fr));gap:{}pt;\">\n",
                             grid.columns, grid.gap));
@@ -482,6 +513,8 @@ pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> 
             Block::Component { .. } => return Err("Component must be expanded by load_document before export".into()),
             Block::Float(spec) => spec.validate()?,
             Block::Grid(spec) => spec.validate()?,
+            Block::Frame(spec) => { spec.validate(0)?; validate_semantic_blocks(&spec.children,allow_images)?; }
+            Block::Vector(spec) => spec.validate()?,
             Block::Place(spec) => spec.validate()?,
             Block::SideNote(spec) => spec.validate()?,
             Block::Accordion(spec) => spec.validate()?,
