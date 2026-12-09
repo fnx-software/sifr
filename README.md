@@ -558,3 +558,8 @@ Optional `[effects.text_shadow]` and `[effects.box_shadow]` theme tables provide
 ### Starter templates
 
 Use `sifr templates`, `sifr new my-book --template novel`, then `sifr compile my-book/main.sifr -f pdf`. Eleven embedded starter packs use the existing source/theme/data syntax. Reuse a local template with `sifr new another-book --template-dir my-book`. No remote registry, overwrite or second renderer. See [template guide](docs/templates.md).
+
+
+### Programmable components (development)
+
+Create a local project with `sifr new my-characters --template-dir example/component-pack`, then `sifr compile my-characters/main.sifr -f pdf --allow-scripts`. A developer writes a Rhai component program returning existing document blocks; authors only supply `@component` parameters. Script execution is opt-in for trusted projects. See [programmable components](docs/programmed-components.md).

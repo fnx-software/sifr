@@ -1,0 +1,7 @@
+schema = 1
+id = "character-cards"
+title = "Character Cards"
+description = "Programmable tabletop character statistics"
+entry = "main.sifr"
+formats = ["pdf", "png", "html", "epub", "docx"]
+files = ["main.sifr", "components.toml", "components/character-stats.rhai"]

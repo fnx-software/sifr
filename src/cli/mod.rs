@@ -11,6 +11,9 @@ pub struct Cli {
     /// Print diagnostic stage timings to stderr.
     #[arg(long, global = true)]
     pub timings: bool,
+    /// Allow bounded local Rhai component programs in a trusted project.
+    #[arg(long, global = true)]
+    pub allow_scripts: bool,
     #[command(subcommand)]
     pub command: Commands,
 }
@@ -102,7 +105,7 @@ pub fn compile_once(
     font_system: &mut FontSystem,
     swash_cache: &mut SwashCache,
 ) -> Result<(Vec<PathBuf>, PathBuf, u128), String> {
-    compile_inner(input, format, output, Some(font_system), Some(swash_cache), None, false)
+    compile_inner(input, format, output, Some(font_system), Some(swash_cache), None, false, false)
 }
 
 fn compile_inner(
@@ -113,9 +116,10 @@ fn compile_inner(
     swash_cache: Option<&mut SwashCache>,
     layout_cache: Option<&mut LayoutCache>,
     timings: bool,
+    allow_scripts: bool,
 ) -> Result<(Vec<PathBuf>, PathBuf, u128), String> {
     let t0 = Instant::now();
-    let doc = load_document(input, &PluginRegistry::new())?;
+    let doc = load_document(input, &PluginRegistry::new().with_script_components(allow_scripts))?;
     validate_output(&doc.blocks, format)?;
     let out_path = output.map(PathBuf::from).unwrap_or_else(|| default_output_path(input, format));
     crate::renderer::check_target(&out_path, &doc.watched_files)?;
@@ -223,7 +227,7 @@ pub fn run() {
             let result = (|| {
                 let temporary = check::CheckDirectory::new()?;
                 let output = default_output_path(&temporary.path().join("document.sifr"), format);
-                compile_inner(&input, format, Some(&output), font_system.as_mut(), swash_cache.as_mut(), None, cli.timings)?;
+                compile_inner(&input, format, Some(&output), font_system.as_mut(), swash_cache.as_mut(), None, cli.timings, cli.allow_scripts)?;
                 Ok::<_, String>(())
             })();
             match result {
@@ -232,13 +236,13 @@ pub fn run() {
             }
         }
         Commands::Preview { input, port, format } => {
-            if let Err(error) = preview::serve(&input, port, format) {
+            if let Err(error) = preview::serve(&input, port, format, cli.allow_scripts) {
                 eprintln!("Preview: {error}");
                 std::process::exit(1);
             }
         }
         Commands::Compile { input, format, output } => {
-            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), None, cli.timings) {
+            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), None, cli.timings, cli.allow_scripts) {
                 Ok((_, out, ms)) => println!("✅ تم البناء خلال {ms}ms -> {}", out.display()),
                 Err(e) => {
                     eprintln!("❌ {e}");
@@ -249,7 +253,7 @@ pub fn run() {
         Commands::Watch { input, format, output, full_layout } => {
             let mut layout_cache = (!full_layout && matches!(format, OutputFormat::Pdf | OutputFormat::Png)).then(LayoutCache::default);
             let mut watched = vec![fs::canonicalize(&input).unwrap_or_else(|_| input.clone())];
-            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), layout_cache.as_mut(), cli.timings) {
+            match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), layout_cache.as_mut(), cli.timings, cli.allow_scripts) {
                 Ok((files, out, ms)) => {
                     watched = files;
                     println!("✅ تم البناء الأول خلال {ms}ms -> {}", out.display());
@@ -265,7 +269,7 @@ pub fn run() {
                 
                 if current_stamps != last_stamps {
                     thread::sleep(Duration::from_millis(40));
-                    match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), layout_cache.as_mut(), cli.timings) {
+                    match compile_inner(&input, format, output.as_deref(), font_system.as_mut(), swash_cache.as_mut(), layout_cache.as_mut(), cli.timings, cli.allow_scripts) {
                         Ok((files, out, ms)) => {
                             watched = files;
                             last_stamps = watched.iter().map(|p| file_stamp(p)).collect();

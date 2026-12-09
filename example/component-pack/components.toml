@@ -1,0 +1,4 @@
+[script_components.character-stats]
+api = 1
+file = "components/character-stats.rhai"
+parameters = ["name", "str", "dex", "con", "int", "wis", "cha"]

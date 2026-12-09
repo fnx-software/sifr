@@ -20,7 +20,7 @@ pub(super) struct ComponentDefinition {
 fn one_column() -> u8 { 1 }
 fn default_gap() -> f32 { 12.0 }
 
-fn valid_name(s: &str) -> bool {
+pub(super) fn valid_name(s: &str) -> bool {
     let mut chars = s.bytes();
     s.len() <= 64 && chars.next().is_some_and(|b| b.is_ascii_alphabetic())
         && chars.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')

@@ -95,7 +95,7 @@ impl Manifest {
         for path in &self.files {
             let extension = Path::new(path).extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
             if !portable_path(path) || path.eq_ignore_ascii_case("template.toml")
-                || !matches!(extension.as_str(), "sifr" | "toml" | "png" | "jpg" | "jpeg" | "md" | "txt")
+                || !matches!(extension.as_str(), "sifr" | "toml" | "png" | "jpg" | "jpeg" | "md" | "txt" | "rhai")
                 || !paths.insert(path.to_ascii_lowercase()) {
                 return Err(format!("Unsafe, duplicate or unsupported template file: {path}"));
             }
