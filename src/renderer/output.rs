@@ -92,7 +92,7 @@ impl Drop for StagedOutput {
     }
 }
 
-pub(super) fn write_atomic(path: &Path, bytes: &[u8], dependencies: &[PathBuf]) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8], dependencies: &[PathBuf]) -> Result<(), String> {
     let mut output = StagedOutput::new(path, dependencies)?;
     output.file().write_all(bytes).map_err(|e| format!("Cannot write output: {e}"))?;
     output.commit(dependencies)
