@@ -1,0 +1,33 @@
+name: Studio desktop checks
+on:
+  pull_request:
+    paths:
+      - "studio/**"
+      - "src/**"
+      - "tests/studio.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/studio.yml"
+  workflow_dispatch:
+jobs:
+  desktop-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: studio/src-tauri
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev
+      - name: Validate bundled interface
+        run: node --check studio/ui/app.js
+      - name: Check native desktop target
+        run: cargo check --manifest-path studio/src-tauri/Cargo.toml
+      - name: Preserve resolved desktop lock for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-cargo-lock
+          path: studio/src-tauri/Cargo.lock

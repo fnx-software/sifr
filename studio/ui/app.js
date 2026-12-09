@@ -1,0 +1,238 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const invoke = (command,args={}) => {
+  if (!window.__TAURI__?.core?.invoke) return Promise.reject(new Error("Run this interface inside Sifr Studio (Tauri)."));
+  return window.__TAURI__.core.invoke(command,args);
+};
+const state={project:null,file:null,saved:"",registry:null,category:"primitives",selection:null,page:0,pages:0,revision:0,busy:false,timer:null,previewValid:false};
+const editor=$("source");
+const dirty=()=>Boolean(state.file && editor.value!==state.saved);
+function status(message,error=false){$("status").textContent=String(message);$("status").toggleAttribute("data-error",error);}
+function label(node,message,error=false){node.textContent=message;node.toggleAttribute("data-error",error);}
+function errorText(error){return error instanceof Error?error.message:String(error);}
+function controls(){
+  $("save").disabled=state.busy||!dirty();
+  $("open").disabled=state.busy;$("new").disabled=state.busy;
+  $("reload-file").disabled=state.busy||!state.file;
+  $("refresh-registry").disabled=state.busy||!state.project;
+  $("refresh").disabled=state.busy||!state.project;
+  $("export").disabled=state.busy||!state.project||dirty()||!state.previewValid;
+  $("prev").disabled=state.busy||!state.previewValid||state.page===0;
+  $("next").disabled=state.busy||!state.previewValid||state.page+1>=state.pages;
+  $("save-state").textContent=state.file?(dirty()?"Unsaved changes":"Saved"):"No file selected";
+  for(const el of $("files").querySelectorAll("button")) el.disabled=state.busy;
+}
+async function run(task){
+  if(state.busy)return false;
+  state.busy=true;controls();
+  try {await task();return true;}
+  catch(error){status(errorText(error),true);return false;}
+  finally {state.busy=false;controls();}
+}
+function ask(dialog){
+  return new Promise(resolve=>{
+    dialog.returnValue="cancel";
+    dialog.addEventListener("close",()=>resolve(dialog.returnValue),{once:true});
+    dialog.showModal();
+  });
+}
+async function canDiscard(){return !dirty()||await ask($("confirm-dialog"))==="discard";}
+function renderFiles(){
+  $("files").replaceChildren();
+  for(const path of state.project?.files??[]){
+    const b=document.createElement("button");b.type="button";b.textContent=path;b.title=path;
+    b.setAttribute("aria-current",String(path===state.file));b.addEventListener("click",()=>switchFile(path));$("files").append(b);
+  }
+}
+function setFile(file){
+  state.file=file.path;state.saved=file.text;editor.value=file.text;editor.disabled=false;
+  $("file-name").textContent=file.path;$("file-name").title=file.path;
+  $("source-kind").textContent=file.path.split(".").pop().toUpperCase();
+  state.revision++;renderFiles();renderDetail();controls();
+}
+async function switchFile(path){
+  if(state.busy||path===state.file||!await canDiscard())return;
+  await run(async()=>{setFile(await invoke("read_file",{path}));status("File opened.");});
+  schedulePreview(0);
+}
+async function setProject(project){
+  if(!project)return;
+  clearTimeout(state.timer);
+  state.project=project;state.file=null;state.saved="";editor.value="";editor.disabled=true;
+  state.page=0;state.pages=0;state.previewValid=false;state.revision++;state.selection=null;state.registry=null;
+  $("page-image").hidden=true;$("page-image").removeAttribute("src");$("preview-empty").hidden=false;
+  $("page-count").textContent="— / —";$("project-label").textContent=project.name;
+  $("file-name").textContent="Source";renderFiles();renderRegistry();
+  setFile(await invoke("read_file",{path:project.entry}));
+  await loadRegistry();
+  status("Project opened. Scripts are disabled.");
+}
+async function loadRegistry(){
+  try{
+    state.registry=await invoke("get_registry");
+    label($("registry-state"),state.registry.primitives.length+" native · "+state.registry.components.length+" project");
+    if(state.selection&&!currentItems().some(x=>x.id===state.selection))state.selection=null;
+    renderRegistry();
+  }catch(error){
+    label($("registry-state"),"Registry error — showing last valid list",true);
+    status(errorText(error),true);
+  }
+}
+$("open").addEventListener("click",async()=>{
+  if(state.busy||!await canDiscard())return;
+  if(await run(async()=>setProject(await invoke("open_project"))))schedulePreview(0);
+});
+$("new").addEventListener("click",async()=>{
+  if(state.busy||!await canDiscard())return;
+  let templates;
+  if(!await run(async()=>{templates=await invoke("list_templates");}))return;
+  $("template-select").replaceChildren(...templates.map(t=>new Option(t.title+" — "+t.description,t.id)));
+  $("project-name").value="my-book";
+  if(await ask($("new-dialog"))!=="create")return;
+  if(await run(async()=>setProject(await invoke("new_project",{template:$("template-select").value,name:$("project-name").value}))))schedulePreview(0);
+});
+async function save(){
+  if(state.busy||!dirty())return;
+  const path=state.file,text=editor.value,expected=state.saved;
+  if(await run(async()=>{
+    const saved=await invoke("save_file",{path,expected,text});
+    state.saved=saved.text;status("Saved "+path);
+    await loadRegistry();
+  }))schedulePreview(0);
+}
+$("save").addEventListener("click",save);
+$("reload-file").addEventListener("click",async()=>{
+  if(state.busy||!state.file||!await canDiscard())return;
+  if(await run(async()=>{setFile(await invoke("read_file",{path:state.file}));await loadRegistry();status("Reloaded from disk.");}))schedulePreview(0);
+});
+$("refresh-registry").addEventListener("click",()=>run(loadRegistry));
+function edited(){
+  state.revision++;state.previewValid=false;
+  label($("preview-state"),"Waiting for layout…");controls();schedulePreview(350);
+}
+editor.addEventListener("input",edited);
+$("direction").addEventListener("change",()=>editor.dir=$("direction").value);
+function schedulePreview(delay=350){
+  clearTimeout(state.timer);
+  if(!state.project)return;
+  state.timer=setTimeout(()=>{if(state.busy){schedulePreview(150);return;}void preview(state.page);},delay);
+}
+async function preview(page){
+  if(!state.project||state.busy)return;
+  const revision=state.revision,path=state.file,text=editor.value,unsaved=dirty();
+  await run(async()=>{
+    label($("preview-state"),"Rendering…");
+    try{
+      const result=await invoke("render_preview",{page,path:unsaved?path:null,text:unsaved?text:null});
+      if(revision!==state.revision)return;
+      state.page=result.page;state.pages=result.pages;state.previewValid=true;
+      $("page-image").src="data:image/png;base64,"+result.png_base64;
+      $("page-image").alt="Rendered page "+(state.page+1)+" of "+state.pages;
+      $("page-image").hidden=false;$("preview-empty").hidden=true;
+      $("page-count").textContent=(state.page+1)+" / "+state.pages;
+      label($("preview-state"),unsaved?"Unsaved draft · Native preview":"Up to date");
+      $("metrics").textContent=result.reused_blocks+" blocks reused";
+    }catch(error){
+      if(revision!==state.revision)return;
+      state.previewValid=false;label($("preview-state"),"Layout error · last good preview",true);
+      status(errorText(error),true);
+    }
+  });
+}
+$("refresh").addEventListener("click",()=>preview(state.page));
+$("prev").addEventListener("click",()=>preview(Math.max(0,state.page-1)));
+$("next").addEventListener("click",()=>preview(state.page+1));
+$("zoom").addEventListener("change",()=>{$("preview-scroll").dataset.zoom=$("zoom").value;});
+$("export").addEventListener("click",async()=>{
+  if(state.busy||dirty()||!state.previewValid)return;
+  if(await ask($("export-dialog"))!=="export")return;
+  await run(async()=>{if(await invoke("export_document",{format:$("export-format").value,page:state.page}))status("Export completed.");});
+});
+function currentItems(){
+  if(!state.registry)return [];
+  if(state.category==="primitives")return state.registry.primitives.map(p=>({id:p.id,title:p.id.replace(/_/g," "),subtitle:p.kind,data:p}));
+  return state.registry.components.map(c=>({id:c.metadata.name,title:c.metadata.title||c.metadata.name,subtitle:c.metadata.kind+" · "+c.source,data:c.metadata}));
+}
+function renderRegistry(){
+  $("tab-primitives").setAttribute("aria-pressed",String(state.category==="primitives"));
+  $("tab-components").setAttribute("aria-pressed",String(state.category==="components"));
+  const list=$("registry-list");list.replaceChildren();
+  for(const item of currentItems()){
+    const b=document.createElement("button");b.type="button";b.textContent=item.title;b.setAttribute("aria-current",String(item.id===state.selection));
+    const small=document.createElement("span");small.textContent=item.subtitle;b.append(small);
+    b.addEventListener("click",()=>{state.selection=item.id;renderRegistry();});list.append(b);
+  }
+  if(!list.childElementCount){const p=document.createElement("p");p.className="empty";p.textContent=state.project?"No items in this category.":"Open a project to inspect components.";list.append(p);}
+  renderDetail();
+}
+$("tab-primitives").addEventListener("click",()=>{state.category="primitives";state.selection=null;renderRegistry();});
+$("tab-components").addEventListener("click",()=>{state.category="components";state.selection=null;renderRegistry();});
+function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);return node;}
+function field(labelText,control){const l=el("label",labelText);l.append(control);return l;}
+function renderDetail(){
+  const panel=$("inspector-detail");panel.replaceChildren();
+  const item=currentItems().find(x=>x.id===state.selection);if(!item)return;
+  panel.append(el("h3",item.title));
+  if(state.category==="primitives"){
+    const d=item.data;panel.append(el("p",d.customization),el("p","Formats: "+d.formats.join(", ")));
+    if(!d.properties.length)return;
+    if(!state.file?.endsWith(".toml")){panel.append(el("p","Select a theme or data TOML file to edit a native override."));return;}
+    const property=el("select");for(const p of d.properties)property.add(new Option(p.replaceAll("_"," "),p));
+    const value=el("input");value.type="text";value.maxLength=100;
+    const hint=el("p","Lengths are points. RGB values: 21, 70, 110. This action normalizes TOML formatting and comments; review before saving.");
+    const apply=el("button","Apply to editor");const remove=el("button","Remove property");
+    const update=async(removeValue)=>{
+      if(state.busy)return;
+      const revision=state.revision;
+      await run(async()=>{
+        const text=await invoke("patch_style",{source:editor.value,id:d.id,property:property.value,value:removeValue?null:value.value});
+        if(revision!==state.revision){status("Editor changed; apply the style again.",true);return;}
+        editor.value=text;edited();status("Style updated in the unsaved buffer.");
+      });
+    };
+    apply.addEventListener("click",()=>update(false));remove.addEventListener("click",()=>update(true));
+    panel.append(field("Property",property),field("Override value",value),hint,apply,remove);
+  }else{
+    const d=item.data;if(d.description)panel.append(el("p",d.description));
+    if(d.kind==="programmable")panel.append(el("p","Programmable · metadata only. Script execution is disabled in this Studio slice."));
+    if(!state.file?.endsWith(".sifr")){panel.append(el("p","Select a .sifr source file to insert this component."));return;}
+    const form=el("form"),inputs=[];
+    for(const [name,spec] of Object.entries(d.fields)){
+      let control;
+      if(spec.type==="boolean"||spec.type==="enum"){
+        control=el("select");control.add(new Option("Use default / omit",""));
+        for(const choice of spec.type==="boolean"?["true","false"]:spec.choices??[])control.add(new Option(choice,choice));
+      }else{
+        control=el("input");control.type=spec.type==="integer"||spec.type==="number"?"number":"text";
+        if(control.type==="number"){control.step=spec.type==="integer"?"1":"any";if(spec.min!=null)control.min=spec.min;if(spec.max!=null)control.max=spec.max;}
+        else control.maxLength=spec.max_length??2048;
+      }
+      control.required=spec.required??(spec.default==null);
+      if(spec.default!=null)control.value=String(spec.default);
+      form.append(field(spec.label||name,control));if(spec.description)form.append(el("p",spec.description));
+      inputs.push([name,control]);
+    }
+    const insert=el("button","Insert component");insert.type="submit";insert.className="primary";form.append(insert);
+    form.addEventListener("submit",async event=>{
+      event.preventDefault();if(state.busy)return;
+      const rev=state.revision,values=Object.fromEntries(inputs.filter(([,v])=>v.value!=="").map(([k,v])=>[k,v.value]));
+      await run(async()=>{
+        const directive=await invoke("build_invocation",{name:d.name,values});
+        if(rev!==state.revision){status("Editor changed; insert again.",true);return;}
+        editor.setRangeText("\n"+directive+"\n",editor.selectionStart,editor.selectionEnd,"end");
+        edited();editor.focus();status("Component inserted into source.");
+      });
+    });
+    panel.append(form);
+  }
+}
+document.addEventListener("keydown",event=>{
+  if(!(event.metaKey||event.ctrlKey))return;
+  if(event.key.toLowerCase()==="s"){event.preventDefault();void save();}
+  if(event.key.toLowerCase()==="o"){event.preventDefault();$("open").click();}
+});
+if(window.__TAURI__?.event?.listen){
+  window.__TAURI__.event.listen("studio-close-request",async()=>{if(!state.busy&&await canDiscard())await invoke("close_studio");})
+    .catch(error=>status(errorText(error),true));
+}else status("Launch using the Tauri desktop binary. Native commands are unavailable in a plain browser.",true);
+controls();
