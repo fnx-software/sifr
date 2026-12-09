@@ -96,3 +96,7 @@ CodeMirror 6 provides selection, Unicode editing, line numbers, history, search/
 Build once before cargo run; rebuild the UI when frontend source changes. Node tests: npm --prefix studio test. Browser tests: install Playwright Chromium and WebKit, then npm --prefix studio run test:browser. Browser tests use a strict-CSP local server and mock IPC; they are not a substitute for native macOS testing. Tauri and all Rust rendering remain independent of Node in the CLI crate.
 
 The frontend package-lock.json is committed, including macOS/Linux/Windows optional esbuild binaries. Use npm ci, not npm install, for routine builds. Undo follows CodeMirror's ordinary grouped-edit semantics; the error-recovery test accepts either a valid saved source or a valid earlier draft, never a stale error or an invalid buffer.
+
+## P2.2 registry discovery — first slice
+
+Search the native/project registry by name, description, property, field, format or declaration path. Filter by kinds discovered from Rust metadata; clear filters on an empty result. The detail panel shows component API/version, declaration path, field count and typed constraints. Open declaration uses the same scoped file-switch/discard flow. Registry data remains saved-source metadata; no script execution or visual component builder. Theme/effects editing and comment-preserving TOML updates are separate work.

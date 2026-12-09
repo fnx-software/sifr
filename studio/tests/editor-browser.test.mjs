@@ -35,13 +35,13 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
         window.violations=[];
         document.addEventListener("securitypolicyviolation",e=>window.violations.push(e.violatedDirective));
         window.calls=[];
-        const disk={"main.sifr":"# Title\r\n\r\nمرحبا\r\n\r\n## Section\r\n","theme.toml":"[primitives.heading1]\ncolor=[1,2,3]\n","script.rhai":"fn render() { let score = 18; }"};
+        const disk={"main.sifr":"# Title\r\n\r\nمرحبا\r\n\r\n## Section\r\n","theme.toml":"[primitives.heading1]\ncolor=[1,2,3]\n","script.rhai":"fn render() { let score = 18; }","data.toml":"[components.badge]\n"};
         window.__TAURI__={core:{invoke:async(command,args)=>{
           window.calls.push({command,args});
           switch(command){
             case "open_project":return {name:"demo",entry:"main.sifr",files:Object.keys(disk)};
             case "read_file":return {path:args.path,text:disk[args.path]};
-            case "get_registry":return {primitives:[{id:"heading1",kind:"block",properties:["color","font_size"],formats:["pdf"],customization:"Heading"}],components:[{source:"data.toml",metadata:{name:"badge",kind:"declarative",fields:{label:{type:"string",required:true}}}}]};
+            case "get_registry":return {primitives:[{id:"heading1",kind:"block",properties:["color","font_size"],formats:["pdf"],customization:"Heading"}],components:[{source:"data.toml",metadata:{name:"badge",title:"Badge card",description:"A reusable label",kind:"declarative",version:"1.0",api:1,fields:{label:{type:"string",required:true}}}}]};
             case "render_preview":
               if(args.text?.includes("INVALID"))throw new Error("Invalid source fixture");
               return {page:0,pages:1,png_base64:png,reused_blocks:0};
@@ -57,6 +57,26 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
       await page.goto(url);
       await page.getByRole("button",{name:"Open…",exact:true}).click();
       await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Up to date");
+      const search=page.getByRole("searchbox",{name:"Search component registry"});
+      await search.fill("font_size heading");
+      assert.equal(await page.locator("#registry-count").textContent(),"1 of 1 items");
+      await page.locator("#registry-kind").selectOption("block");
+      await search.fill("no-matching-component");
+      assert.equal(await page.locator("#registry-count").textContent(),"0 of 1 items");
+      await page.getByRole("button",{name:"Clear filters"}).click();
+      assert.equal(await search.inputValue(),"");
+      await page.getByRole("button",{name:"Components",exact:true}).click();
+      await search.fill("reusable label");
+      assert.equal(await page.locator("#registry-count").textContent(),"1 of 1 items");
+      await page.getByRole("button",{name:"Badge card declarative · data.toml",exact:true}).click();
+      assert.ok((await page.locator("#inspector-detail").textContent()).includes("API 1"));
+      assert.ok((await page.locator("#inspector-detail").textContent()).includes("1 declared field"));
+      await page.getByRole("button",{name:"Open declaration",exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector("#file-name").textContent==="data.toml"&&document.querySelector("#preview-state").textContent==="Up to date");
+      await page.getByRole("button",{name:"main.sifr",exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector("#file-name").textContent==="main.sifr"&&document.querySelector("#preview-state").textContent==="Up to date");
+      await search.fill("");
+      await page.getByRole("button",{name:"Primitives",exact:true}).click();
       const editor=page.locator(".cm-content");
       await editor.click();
       await page.waitForFunction(()=>document.querySelector("#line-ending").textContent==="CRLF");

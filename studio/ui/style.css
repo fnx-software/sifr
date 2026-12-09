@@ -29,3 +29,10 @@
 .source-host .cm-panel button{min-height:26px;font-size:11px;padding:3px 6px}
 .editor-help{font-size:11px;padding:4px 10px;color:var(--muted);border-top:1px solid var(--line)}
 .tok-keyword{color:var(--editor-keyword);font-weight:650}.tok-string{color:var(--editor-string)}.tok-comment{color:var(--editor-comment);font-style:italic}.tok-number{color:var(--editor-number)}.tok-property{color:var(--editor-property)}.tok-strong{font-weight:700}.tok-emphasis{font-style:italic}.tok-strike{text-decoration:line-through}.tok-punctuation{color:var(--muted)}
+
+/* Component discovery uses the existing Studio palette and native controls. */
+.registry-filters{display:grid;gap:6px;padding:8px;border-bottom:1px solid var(--line);min-width:0}
+.registry-filters input,.registry-filters select{width:100%;min-width:0}
+.registry-filters #registry-count{min-height:18px;font-variant-numeric:tabular-nums}
+.registry-list button[data-registry-id]:focus-visible{outline-offset:-2px}
+.inspector-detail form>p{font-size:11px}

@@ -55,6 +55,9 @@ function controls(){
   $("open").disabled=state.busy;$("new").disabled=state.busy;
   $("reload-file").disabled=state.busy||!state.file;
   $("refresh-registry").disabled=state.busy||!state.project;
+  $("registry-search").disabled=!state.registry;
+  $("registry-kind").disabled=!state.registry;
+  for(const el of $("inspector-detail").querySelectorAll("[data-registry-action]"))el.disabled=state.busy;
   $("refresh").disabled=state.busy||!state.project;
   $("export").disabled=state.busy||!state.project||dirty()||!state.previewValid;
   $("prev").disabled=state.busy||!state.previewValid||state.page===0;
@@ -101,6 +104,10 @@ async function setProject(project){
   clearTimeout(state.timer);
   state.project=project;state.file=null;state.saved="";editor.reset(null,"");renderOutline();
   state.page=0;state.pages=0;state.previewValid=false;state.revision++;state.selection=null;state.registry=null;
+  state.category="primitives";
+  $("registry-search").value="";
+  $("registry-kind").replaceChildren(new Option("All kinds",""));
+  label($("registry-state"),"Loading registry…");
   editor.setContext(null,project.files);
   $("page-image").hidden=true;$("page-image").removeAttribute("src");$("preview-empty").hidden=false;
   $("page-count").textContent="— / —";$("project-label").textContent=project.name;
@@ -117,7 +124,7 @@ async function loadRegistry(){
     if(state.selection&&!currentItems().some(x=>x.id===state.selection))state.selection=null;
     renderRegistry();
   }catch(error){
-    label($("registry-state"),"Registry error — showing last valid list",true);
+    label($("registry-state"),state.registry?"Registry error — showing last valid list":"Registry unavailable",true);
     status(errorText(error),true);
   }
 }
@@ -196,23 +203,67 @@ $("export").addEventListener("click",async()=>{
 });
 function currentItems(){
   if(!state.registry)return [];
-  if(state.category==="primitives")return state.registry.primitives.map(p=>({id:p.id,title:p.id.replace(/_/g," "),subtitle:p.kind,data:p}));
-  return state.registry.components.map(c=>({id:c.metadata.name,title:c.metadata.title||c.metadata.name,subtitle:c.metadata.kind+" · "+c.source,data:c.metadata}));
+  if(state.category==="primitives")return state.registry.primitives.map(p=>({
+    id:p.id,title:p.id.replace(/_/g," "),subtitle:p.kind,kind:p.kind,data:p,
+    search:[p.id,p.id.replace(/_/g," "),p.kind,p.customization,...p.properties,...p.formats].join(" ").toLowerCase()
+  }));
+  return state.registry.components.map(c=>({
+    id:c.metadata.name,title:c.metadata.title||c.metadata.name,subtitle:c.metadata.kind+" · "+c.source,
+    kind:c.metadata.kind,source:c.source,data:c.metadata,
+    search:[c.metadata.name,c.metadata.title,c.metadata.description,c.metadata.kind,c.source,
+      ...Object.entries(c.metadata.fields??{}).flatMap(([name,spec])=>[name,spec.label,spec.type])].join(" ").toLowerCase()
+  }));
+}
+function renderRegistryKinds(items){
+  const filter=$("registry-kind"),selected=filter.value;
+  const kinds=[...new Set(items.map(item=>item.kind))].sort();
+  filter.replaceChildren(new Option("All kinds",""),...kinds.map(kind=>new Option(kind,kind)));
+  filter.value=kinds.includes(selected)?selected:"";
+}
+function selectRegistry(id){
+  state.selection=id;
+  for(const button of $("registry-list").querySelectorAll("button")){
+    button.setAttribute("aria-current",String(button.dataset.registryId===id));
+  }
+  renderDetail();controls();
 }
 function renderRegistry(){
   $("tab-primitives").setAttribute("aria-pressed",String(state.category==="primitives"));
   $("tab-components").setAttribute("aria-pressed",String(state.category==="components"));
+  const all=currentItems();
+  renderRegistryKinds(all);
+  const kind=$("registry-kind").value;
+  const words=$("registry-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const items=all.filter(item=>(!kind||item.kind===kind)&&words.every(word=>item.search.includes(word)));
+  if(state.selection&&!items.some(item=>item.id===state.selection))state.selection=null;
+  $("registry-count").textContent=state.registry?items.length+" of "+all.length+" items":"";
   const list=$("registry-list");list.replaceChildren();
-  for(const item of currentItems()){
-    const b=document.createElement("button");b.type="button";b.textContent=item.title;b.setAttribute("aria-current",String(item.id===state.selection));
+  for(const item of items){
+    const b=document.createElement("button");b.type="button";b.textContent=item.title;
+    b.dataset.registryId=item.id;b.setAttribute("aria-current",String(item.id===state.selection));
     const small=document.createElement("span");small.textContent=item.subtitle;b.append(small);
-    b.addEventListener("click",()=>{state.selection=item.id;renderRegistry();});list.append(b);
+    b.addEventListener("click",()=>selectRegistry(item.id));list.append(b);
   }
-  if(!list.childElementCount){const p=document.createElement("p");p.className="empty";p.textContent=state.project?"No items in this category.":"Open a project to inspect components.";list.append(p);}
-  renderDetail();
+  if(!items.length){
+    const p=document.createElement("p");p.className="empty";
+    p.textContent=!state.project?"Open a project to inspect components.":!state.registry?"Registry unavailable. Reload to try again.":all.length?"No matching items. Change the search or kind.":"No items in this category.";
+    list.append(p);
+    if(all.length){
+      const clear=el("button","Clear filters");clear.type="button";
+      clear.addEventListener("click",()=>{$("registry-search").value="";$("registry-kind").value="";renderRegistry();$("registry-search").focus();});
+      list.append(clear);
+    }
+  }
+  renderDetail();controls();
 }
-$("tab-primitives").addEventListener("click",()=>{state.category="primitives";state.selection=null;renderRegistry();});
-$("tab-components").addEventListener("click",()=>{state.category="components";state.selection=null;renderRegistry();});
+function changeRegistryCategory(category){
+  if(state.category===category)return;
+  state.category=category;state.selection=null;$("registry-kind").value="";renderRegistry();
+}
+$("tab-primitives").addEventListener("click",()=>changeRegistryCategory("primitives"));
+$("tab-components").addEventListener("click",()=>changeRegistryCategory("components"));
+$("registry-search").addEventListener("input",renderRegistry);
+$("registry-kind").addEventListener("change",renderRegistry);
 function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);return node;}
 function field(labelText,control){const l=el("label",labelText);l.append(control);return l;}
 function renderDetail(){
@@ -227,6 +278,7 @@ function renderDetail(){
     const value=el("input");value.type="text";value.maxLength=100;
     const hint=el("p","Lengths are points. RGB values: 21, 70, 110. This action normalizes TOML formatting and comments; review before saving.");
     const apply=el("button","Apply to editor");const remove=el("button","Remove property");
+    apply.dataset.registryAction="";remove.dataset.registryAction="";
     const update=async(removeValue)=>{
       if(state.busy)return;
       const revision=state.revision;
@@ -239,11 +291,20 @@ function renderDetail(){
     apply.addEventListener("click",()=>update(false));remove.addEventListener("click",()=>update(true));
     panel.append(field("Property",property),field("Override value",value),hint,apply,remove);
   }else{
-    const d=item.data;if(d.description)panel.append(el("p",d.description));
+    const d=item.data;
+    panel.append(el("p",d.name+" · "+d.kind+(d.version?" · v"+d.version:"")+(d.api!=null?" · API "+d.api:"")));
+    if(d.description)panel.append(el("p",d.description));
+    const declaration=el("p","Declaration: "+item.source);panel.append(declaration);
+    if(state.project?.files.includes(item.source)&&state.file!==item.source){
+      const open=el("button","Open declaration");open.type="button";open.dataset.registryAction="";
+      open.addEventListener("click",()=>switchFile(item.source));panel.append(open);
+    }
+    const fields=Object.entries(d.fields??{});
+    panel.append(el("p",fields.length+" declared "+(fields.length===1?"field":"fields")));
     if(d.kind==="programmable")panel.append(el("p","Programmable · metadata only. Script execution is disabled in this Studio slice."));
     if(!state.file?.endsWith(".sifr")){panel.append(el("p","Select a .sifr source file to insert this component."));return;}
     const form=el("form"),inputs=[];
-    for(const [name,spec] of Object.entries(d.fields)){
+    for(const [name,spec] of fields){
       let control;
       if(spec.type==="boolean"||spec.type==="enum"){
         control=el("select");control.add(new Option("Use default / omit",""));
@@ -255,10 +316,17 @@ function renderDetail(){
       }
       control.required=spec.required??(spec.default==null);
       if(spec.default!=null)control.value=String(spec.default);
-      form.append(field(spec.label||name,control));if(spec.description)form.append(el("p",spec.description));
+      form.append(field((spec.label||name)+(control.required?" *":""),control));
+      const constraints=[spec.type,control.required?"Required":"Optional"];
+      if(spec.min!=null)constraints.push("min "+spec.min);
+      if(spec.max!=null)constraints.push("max "+spec.max);
+      if(spec.min_length!=null)constraints.push("min "+spec.min_length+" bytes");
+      if(spec.max_length!=null)constraints.push("max "+spec.max_length+" bytes");
+      form.append(el("p",constraints.join(" · ")));
+      if(spec.description)form.append(el("p",spec.description));
       inputs.push([name,control]);
     }
-    const insert=el("button","Insert component");insert.type="submit";insert.className="primary";form.append(insert);
+    const insert=el("button","Insert component");insert.type="submit";insert.className="primary";insert.dataset.registryAction="";form.append(insert);
     form.addEventListener("submit",async event=>{
       event.preventDefault();if(state.busy)return;
       const rev=state.revision,values=Object.fromEntries(inputs.filter(([,v])=>v.value!=="").map(([k,v])=>[k,v.value]));

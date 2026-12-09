@@ -29,3 +29,7 @@ See [Studio development README](../studio/README.md) for the initial runnable-so
 ## P2.1 Professional Source Editor
 
 The initial macOS smoke workflow is verified. The editor now uses locally bundled CodeMirror 6 with separate editor/model/language modules, the existing native project session, lexical Sifr/TOML/Rhai highlighting, metadata-driven completions, current-file outline, search and history. No React or additional Rust dependencies. The build-time Node bundle is embedded in Tauri; no external network at runtime. The existing scoped Rust validation remains authoritative, scripts disabled. See [Studio README](../studio/README.md) for launch and verification steps.
+
+## P2.2 Component Registry — discovery slice
+
+The existing native registry remains the sole authority. Studio adds local search and kind filtering, result counts, declaration navigation, and typed metadata details. No renderer, component schema, IPC permissions, or Rust runtime changes. The dedicated Theme Inspector and Visual Component Builder remain separate milestones.

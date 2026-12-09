@@ -55,6 +55,13 @@
   <aside class="inspector pane" aria-label="Component registry">
     <div class="pane-heading"><div><h2>Component registry</h2><span id="registry-state" class="subtle">Native + project</span></div><button id="refresh-registry" class="quiet" disabled>Reload</button></div>
     <div class="tabs" role="group" aria-label="Registry category"><button id="tab-primitives" aria-pressed="true">Primitives</button><button id="tab-components" aria-pressed="false">Components</button></div>
+    <div class="registry-filters">
+      <label class="sr-only" for="registry-search">Search component registry</label>
+      <input id="registry-search" type="search" placeholder="Search registry…" autocomplete="off" disabled>
+      <label class="sr-only" for="registry-kind">Filter by kind</label>
+      <select id="registry-kind" disabled><option value="">All kinds</option></select>
+      <span id="registry-count" class="subtle" role="status" aria-live="polite"></span>
+    </div>
     <div id="registry-list" class="registry-list"><p class="empty">Open a project to inspect components.</p></div>
     <div id="inspector-detail" class="inspector-detail"></div>
   </aside>
