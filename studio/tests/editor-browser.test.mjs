@@ -43,7 +43,7 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
             case "read_file":return {path:args.path,text:disk[args.path]};
             case "get_registry":return {primitives:[{id:"heading1",kind:"block",properties:["color","font_size"],formats:["pdf"],customization:"Heading"}],components:[{source:"data.toml",metadata:{name:"badge",title:"Badge card",description:"A reusable label",kind:"declarative",version:"1.0",api:1,fields:{label:{type:"string",required:true}}}}]};
             case "render_preview":
-              if(window.delayPreview)await new Promise(resolve=>setTimeout(resolve,window.delayPreview));
+              if(window.holdPreview)await new Promise(resolve=>{window.releasePreview=resolve;});
               if(args.text?.includes("INVALID"))throw new Error("Invalid source fixture");
               return {page:0,pages:1,png_base64:png,reused_blocks:0};
             case "save_file":
@@ -85,18 +85,19 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
       await page.getByRole("button",{name:"Switch to main.sifr",exact:true}).click();
       assert.equal(await page.locator("#file-name").textContent(),"main.sifr");
       assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.command==="render_preview").length),before);
-      await page.evaluate(()=>{window.delayPreview=1800;});
+      await page.evaluate(()=>{window.holdPreview=true;});
       await page.locator("#refresh").click();
-      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Rendering…");
+      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Rendering…"&&typeof window.releasePreview==="function");
       await page.getByRole("button",{name:"script.rhai",exact:true}).click();
-      assert.equal(await page.locator("#file-name").textContent(),"script.rhai");
+      await page.waitForFunction(()=>document.querySelector("#file-name").textContent==="script.rhai");
       assert.equal(await page.locator("#preview-state").textContent(),"Rendering…");
       await page.getByRole("button",{name:"Quick open files",exact:true}).click();
       await page.getByRole("textbox",{name:"Search project files"}).fill("main.sifr");
       await page.getByRole("textbox",{name:"Search project files"}).press("Enter");
       await page.waitForFunction(()=>document.querySelector("#file-name").textContent==="main.sifr");
+      assert.equal(await page.locator("#preview-state").textContent(),"Rendering…");
+      await page.evaluate(()=>{window.holdPreview=false;window.releasePreview();});
       await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Up to date");
-      await page.evaluate(()=>{window.delayPreview=0;});
       await page.getByRole("button",{name:"Close tab script.rhai",exact:true}).click();
       await page.getByRole("button",{name:"Switch to script.rhai",exact:true}).waitFor({state:"detached"});
       const editor=page.locator(".cm-content");

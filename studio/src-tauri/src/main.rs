@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use sifr::studio::{edit_primitive_style, Preview, PreviewFormat, Project, ProjectInfo, Registry, StudioSession, TemplateEntry, TextFile};
-use std::{collections::BTreeMap, sync::{mpsc, Arc, RwLock}, thread};
+use std::{collections::BTreeMap, sync::{mpsc, Arc, RwLock, atomic::{AtomicBool, Ordering}}, thread};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -11,6 +11,13 @@ type Task = Box<dyn FnOnce(&mut Option<StudioSession>) + Send>;
 struct Worker {
     queue: mpsc::SyncSender<Task>,
     project: Arc<RwLock<Option<Project>>>,
+    reading: Arc<AtomicBool>,
+}
+// Keep independent read concurrency bounded even if a caller invokes IPC
+// outside the ordinary serialized UI. The permit survives async cancellation.
+struct ReadPermit(Arc<AtomicBool>);
+impl Drop for ReadPermit {
+    fn drop(&mut self) { self.0.store(false, Ordering::Release); }
 }
 impl Worker {
     fn start() -> Self {
@@ -19,7 +26,7 @@ impl Worker {
             let mut session = None;
             while let Ok(task) = rx.recv() { task(&mut session); }
         });
-        Self { queue: tx, project: Arc::new(RwLock::new(None)) }
+        Self { queue: tx, project: Arc::new(RwLock::new(None)), reading: Arc::new(AtomicBool::new(false)) }
     }
     async fn call<T: Send + 'static>(
         self, f: impl FnOnce(&mut Option<StudioSession>) -> Result<T, String> + Send + 'static,
@@ -81,10 +88,15 @@ async fn new_project(app: AppHandle, worker: State<'_, Worker>, template: String
 
 #[tauri::command]
 async fn read_file(worker: State<'_, Worker>, path: String) -> Result<TextFile, String> {
+    worker.reading.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire)
+        .map_err(|_|"Project reader is busy")?;
+    let permit=ReadPermit(worker.reading.clone());
     let project=worker.project.read().map_err(|_|"Project reader unavailable")?
         .as_ref().cloned().ok_or("Open a project first")?;
-    tauri::async_runtime::spawn_blocking(move || project.read(&path))
-        .await.map_err(|e|e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let _permit=permit;
+        project.read(&path)
+    }).await.map_err(|e|e.to_string())?
 }
 
 #[tauri::command]

@@ -170,3 +170,19 @@ fn new_project_reuses_embedded_templates_without_overwrite(){
     assert!(Path::new(&dest).join("template.toml").is_file());
     assert!(StudioSession::new_from_template("novel",&dest).is_err());
 }
+
+#[test]
+fn independent_scoped_reader_does_not_share_renderer_state(){
+    let f=Fixture::new();
+    let entry=f.write("book/main.sifr","# Demo");
+    f.write("book/chapters/a.sifr","مرحبا");
+    f.write("outside.sifr","private");
+    let mut session=StudioSession::open(&entry).unwrap();
+    let reader=session.project_snapshot();
+    let read=std::thread::spawn(move || {
+        assert!(reader.read("../outside.sifr").is_err());
+        assert_eq!(reader.read("chapters/a.sifr").unwrap().text,"مرحبا");
+    });
+    assert_eq!(session.preview(0).unwrap().pages,1);
+    read.join().unwrap();
+}

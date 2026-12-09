@@ -113,7 +113,7 @@ function setFile(file,session=null){
 }
 function invalidatePreview(){
   state.revision++;state.previewValid=false;
-  label($("preview-state"),"Waiting for layout…");schedulePreview(0);
+  label($("preview-state"),"Waiting for layout…");controls();schedulePreview(0);
 }
 function activateFile(file,session,discard){
   if(state.file)tabs.set(state.file,{file:{path:state.file,text:state.saved},session:discard?null:editor.captureSession()});
