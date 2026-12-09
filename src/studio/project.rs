@@ -19,6 +19,7 @@ pub struct TextFile {
 }
 
 /// Root is the directory of an explicitly selected .sifr entry.
+#[derive(Clone)]
 pub struct Project {
     root: PathBuf,
     entry: PathBuf,

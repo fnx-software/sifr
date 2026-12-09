@@ -1,4 +1,5 @@
 "use strict";
+import {createWorkbench} from "./workbench/index.tsx";
 const $ = id => document.getElementById(id);
 const invoke = (command,args={}) => {
   if (!window.__TAURI__?.core?.invoke) return Promise.reject(new Error("Run this interface inside Sifr Studio (Tauri)."));
@@ -6,6 +7,9 @@ const invoke = (command,args={}) => {
 };
 const state={project:null,file:null,saved:"",registry:null,category:"primitives",selection:null,page:0,pages:0,revision:0,busy:false,rendering:false,timer:null,previewValid:false};
 let outlineTimer;
+const MAX_OPEN_TABS=16;
+const tabs=new Map();
+const workbench=createWorkbench({openFile:path=>void switchFile(path),closeTab:path=>void closeTab(path)});
 const editor=window.SifrEditor.create($("source"),{
   change:()=>{edited();scheduleOutline();},
   position:p=>{
@@ -55,29 +59,32 @@ function status(message,error=false){$("status").removeAttribute("data-preview-e
 function label(node,message,error=false){node.textContent=message;node.toggleAttribute("data-error",error);}
 function errorText(error){return error instanceof Error?error.message:String(error);}
 function controls(){
-  editor.setReadOnly(state.busy&&!state.rendering);
+  editor.setReadOnly(state.busy);
+  const nativeBusy=state.busy||state.rendering;
   for(const id of ["undo","redo","find","goto-line","complete","wrap"])$(id).disabled=state.busy||!state.file;
   $("outline").disabled=state.busy||$("outline").options.length<=1;
-  $("save").disabled=state.busy||!dirty();
-  $("open").disabled=state.busy;$("new").disabled=state.busy;
-  $("reload-file").disabled=state.busy||!state.file;
-  $("refresh-registry").disabled=state.busy||!state.project;
+  $("save").disabled=nativeBusy||!dirty();
+  $("open").disabled=nativeBusy;$("new").disabled=nativeBusy;
+  $("reload-file").disabled=nativeBusy||!state.file;
+  $("refresh-registry").disabled=nativeBusy||!state.project;
   $("registry-search").disabled=!state.registry;
   $("registry-kind").disabled=!state.registry;
-  for(const el of $("inspector-detail").querySelectorAll("[data-registry-action]"))el.disabled=state.busy;
-  $("refresh").disabled=state.busy||!state.project;
-  $("export").disabled=state.busy||!state.project||dirty()||!state.previewValid;
-  $("prev").disabled=state.busy||!state.previewValid||state.page===0;
-  $("next").disabled=state.busy||!state.previewValid||state.page+1>=state.pages;
+  for(const el of $("inspector-detail").querySelectorAll("[data-registry-action]"))el.disabled=nativeBusy;
+  $("refresh").disabled=nativeBusy||!state.project;
+  $("export").disabled=nativeBusy||!state.project||dirty()||!state.previewValid;
+  $("prev").disabled=nativeBusy||!state.previewValid||state.page===0;
+  $("next").disabled=nativeBusy||!state.previewValid||state.page+1>=state.pages;
   $("save-state").textContent=state.file?(dirty()?"Unsaved changes":"Saved"):"No file selected";
   for(const el of $("files").querySelectorAll("button")) el.disabled=state.busy;
+  workbench.update({files:state.project?.files??[],tabs:[...tabs.keys()],active:state.file,dirty:dirty(),busy:state.busy});
 }
-async function run(task,rendering=false){
-  if(state.busy)return false;
-  state.busy=true;state.rendering=rendering;controls();
+// Scoped read_file uses an independent native reader. Mutations remain serialized.
+async function run(task,independentRead=false){
+  if(state.busy||(!independentRead&&state.rendering))return false;
+  state.busy=true;controls();
   try {await task();return true;}
   catch(error){status(errorText(error),true);return false;}
-  finally {state.busy=false;state.rendering=false;controls();}
+  finally {state.busy=false;controls();}
 }
 function ask(dialog){
   return new Promise(resolve=>{
@@ -94,21 +101,50 @@ function renderFiles(){
     b.setAttribute("aria-current",String(path===state.file));b.addEventListener("click",()=>switchFile(path));$("files").append(b);
   }
 }
-function setFile(file){
-  state.file=file.path;state.saved=file.text;editor.reset(file.path,file.text);
+function setFile(file,session=null){
+  state.file=file.path;state.saved=file.text;
+  if(session)editor.restoreSession(file.path,session);else editor.reset(file.path,file.text);
+  tabs.set(file.path,{file,session:null});
   editor.setContext(state.registry,state.project?.files??[]);renderOutline();
+  $("direction").value=editor.direction;$("wrap").setAttribute("aria-pressed",String(editor.wrap));
   $("file-name").textContent=file.path;$("file-name").title=file.path;
   $("source-kind").textContent=file.path.split(".").pop().toUpperCase();
-  state.revision++;state.previewValid=false;renderFiles();renderDetail();controls();
+  renderFiles();renderDetail();controls();
+}
+function invalidatePreview(){
+  state.revision++;state.previewValid=false;
+  label($("preview-state"),"Waiting for layout…");schedulePreview(0);
+}
+function activateFile(file,session,discard){
+  if(state.file)tabs.set(state.file,{file:{path:state.file,text:state.saved},session:discard?null:editor.captureSession()});
+  setFile(file,session);
+  // A clean file selection is not a document edit.
+  if(discard)invalidatePreview();
+  status("File opened.");
 }
 async function switchFile(path){
-  if(state.busy||path===state.file||!await canDiscard())return;
-  await run(async()=>{setFile(await invoke("read_file",{path}));status("File opened.");});
-  schedulePreview(0);
+  if(state.busy||path===state.file||!state.project?.files.includes(path))return false;
+  if(!tabs.has(path)&&tabs.size>=MAX_OPEN_TABS){status("Close a tab before opening another (16 open-file limit).",true);return false;}
+  const discard=dirty();
+  if(discard&&(!await canDiscard()||state.busy))return false;
+  const cached=tabs.get(path);
+  if(cached){activateFile(cached.file,cached.session,discard);editor.view.focus();return true;}
+  const opened=await run(async()=>{activateFile(await invoke("read_file",{path}),null,discard);},true);
+  if(opened)editor.view.focus();
+  return opened;
+}
+async function closeTab(path){
+  if(state.busy||!tabs.has(path)||tabs.size===1)return;
+  if(path===state.file){
+    const next=[...tabs.keys()].find(key=>key!==path);
+    if(!await switchFile(next))return;
+  }
+  tabs.delete(path);controls();
 }
 async function setProject(project){
   if(!project)return;
   clearTimeout(state.timer);
+  tabs.clear();
   state.project=project;state.file=null;state.saved="";editor.reset(null,"");renderOutline();
   state.page=0;state.pages=0;state.previewValid=false;state.revision++;state.selection=null;state.registry=null;
   state.category="primitives";
@@ -150,18 +186,18 @@ $("new").addEventListener("click",async()=>{
 });
 async function save(){
   if(!dirty())return;
-  if(state.busy){status("Another operation is running; your changes remain unsaved.");return;}
+  if(state.busy||state.rendering){status("Another native operation is running; your changes remain unsaved.");return;}
   const path=state.file,text=editor.value,expected=state.saved;
   if(await run(async()=>{
     const saved=await invoke("save_file",{path,expected,text});
-    state.saved=saved.text;editor.markSaved(saved.text);status("Saved "+path);
+    state.saved=saved.text;editor.markSaved(saved.text);tabs.set(path,{file:saved,session:null});status("Saved "+path);
     await loadRegistry();
   }))schedulePreview(0);
 }
 $("save").addEventListener("click",save);
 $("reload-file").addEventListener("click",async()=>{
   if(state.busy||!state.file||!await canDiscard())return;
-  if(await run(async()=>{setFile(await invoke("read_file",{path:state.file}));await loadRegistry();status("Reloaded from disk.");}))schedulePreview(0);
+  await run(async()=>{setFile(await invoke("read_file",{path:state.file}));invalidatePreview();await loadRegistry();status("Reloaded from disk.");});
 });
 $("refresh-registry").addEventListener("click",()=>run(loadRegistry));
 function edited(){
@@ -172,14 +208,14 @@ $("direction").addEventListener("change",()=>editor.setDirection($("direction").
 function schedulePreview(delay=350){
   clearTimeout(state.timer);
   if(!state.project)return;
-  state.timer=setTimeout(()=>{if(state.busy){schedulePreview(150);return;}void preview(state.page);},delay);
+  state.timer=setTimeout(()=>{if(state.busy||state.rendering){schedulePreview(150);return;}void preview(state.page);},delay);
 }
 async function preview(page){
-  if(!state.project||state.busy)return;
+  if(!state.project||state.busy||state.rendering)return;
   const revision=state.revision,path=state.file,text=editor.value,unsaved=dirty();
-  await run(async()=>{
-    label($("preview-state"),"Rendering…");
-    try{
+  state.rendering=true;controls();
+  label($("preview-state"),"Rendering…");
+  try{
       const result=await invoke("render_preview",{page,path:unsaved?path:null,text:unsaved?text:null});
       if(revision!==state.revision)return;
       state.page=result.page;state.pages=result.pages;state.previewValid=true;
@@ -192,19 +228,18 @@ async function preview(page){
       if($("status").hasAttribute("data-preview-error")){
         $("status").removeAttribute("data-preview-error");status("Preview updated.");
       }
-    }catch(error){
-      if(revision!==state.revision)return;
-      state.previewValid=false;label($("preview-state"),"Layout error · last good preview",true);
-      status(errorText(error),true);$("status").setAttribute("data-preview-error","");
-    }
-  },true);
+  }catch(error){
+    if(revision!==state.revision)return;
+    state.previewValid=false;label($("preview-state"),"Layout error · last good preview",true);
+    status(errorText(error),true);$("status").setAttribute("data-preview-error","");
+  }finally{state.rendering=false;controls();}
 }
 $("refresh").addEventListener("click",()=>preview(state.page));
 $("prev").addEventListener("click",()=>preview(Math.max(0,state.page-1)));
 $("next").addEventListener("click",()=>preview(state.page+1));
 $("zoom").addEventListener("change",()=>{$("preview-scroll").dataset.zoom=$("zoom").value;});
 $("export").addEventListener("click",async()=>{
-  if(state.busy||dirty()||!state.previewValid)return;
+  if(state.busy||state.rendering||dirty()||!state.previewValid)return;
   if(await ask($("export-dialog"))!=="export")return;
   await run(async()=>{if(await invoke("export_document",{format:$("export-format").value,page:state.page}))status("Export completed.");});
 });

@@ -36,3 +36,35 @@
 .registry-filters #registry-count{min-height:18px;font-variant-numeric:tabular-nums}
 .registry-list button[data-registry-id]:focus-visible{outline-offset:-2px}
 .inspector-detail form>p{font-size:11px}
+
+/* React workbench chrome; engine and existing inspector are independent islands. */
+.workspace{display:flex;flex:1;min-width:0;min-height:0}
+.activity-bar{display:flex;flex:0 0 39px;flex-direction:column;align-items:center;gap:5px;padding:6px 3px;background:var(--bg);border-inline-end:1px solid var(--line)}
+.activity-button{display:grid;place-items:center;width:32px;min-height:34px;padding:0;border-color:transparent;background:transparent;color:var(--muted)}
+.activity-button[aria-pressed=true]{color:var(--ink);background:var(--selected);border-color:var(--line)}
+.workspace>.sidebar{flex:0 0 176px;min-width:0}
+.workspace>.editor{flex:1 1 0;min-width:180px}
+.workspace>.preview{flex:1.25 1 0;min-width:190px}
+.workspace>.inspector{flex:0 0 244px;min-width:0}
+.editor-tabs{display:flex;flex:0 0 34px;align-items:stretch;overflow:auto hidden;border-bottom:1px solid var(--line);background:var(--panel);scrollbar-width:thin}
+.editor-tab{display:flex;flex:0 0 auto;align-items:stretch;border-inline-end:1px solid var(--line);min-width:80px;max-width:210px}
+.editor-tab[data-active=true]{background:var(--surface);box-shadow:inset 0 2px var(--focus)}
+.editor-tab button{border:0;background:transparent;border-radius:0;min-height:31px;font-size:11px}
+.editor-tab-label{overflow:hidden;text-overflow:ellipsis;min-width:0;text-align:start;padding:5px 9px}
+.editor-tab-close{padding:0 7px;font-size:15px!important;color:var(--muted);min-width:24px}
+.editor-tab button:focus-visible{outline-offset:-2px}
+.tab-dirty{font-size:9px;margin-inline-start:6px;color:var(--accent)}
+.empty-tab{padding:8px 10px;color:var(--muted);font-size:11px}
+.quick-open-button{color:var(--muted);font-size:12px}
+.quick-open-button kbd{font:10px/1.3 system-ui,sans-serif;margin-inline-start:4px}
+.workbench-palette{padding:12px;width:min(520px,90vw);max-height:72vh}
+.palette-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.palette-heading button{min-height:27px}
+.workbench-palette input{width:100%}
+.palette-results{display:grid;gap:3px;max-height:45vh;overflow:auto;margin:8px 0}
+.palette-result{text-align:start;display:grid;gap:2px;white-space:normal;overflow-wrap:anywhere}
+.palette-result span{font-size:11px;color:var(--muted)}
+.palette-result[aria-current=true]{background:var(--selected);border-color:var(--focus)}
+.palette-hint{font-size:11px}
+@media(max-width:1200px){.workspace>.sidebar{flex-basis:146px}.workspace>.inspector{flex-basis:215px}.quick-open-button kbd{display:none}}
+@media(max-width:960px){body{height:100vh;height:100dvh;min-height:0;overflow:hidden}.toolbar{position:static}.workspace{flex-wrap:nowrap}.workspace>.editor,.workspace>.preview{height:auto;min-height:0}.workspace>.sidebar{flex-basis:132px}.workspace>.inspector{flex-basis:190px;min-height:0}.registry-list{max-height:none}.inspector-detail{max-height:52%}.status-bar{position:static}}

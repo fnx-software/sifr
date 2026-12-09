@@ -33,3 +33,7 @@ The initial macOS smoke workflow is verified. The editor now uses locally bundle
 ## P2.2 Component Registry — discovery slice
 
 The existing native registry remains the sole authority. Studio adds local search and kind filtering, result counts, declaration navigation, and typed metadata details. No renderer, component schema, IPC permissions, or Rust runtime changes. The dedicated Theme Inspector and Visual Component Builder remain separate milestones.
+
+## P2.2.1 Workbench & Performance
+
+User approved Tauri 2 + React + TypeScript + CodeMirror 6 + Rust Core. Start with React workbench chrome; retain existing editor/controller islands. Prioritize navigation independent of rendering, bounded retained file state, no render on clean switch and cross-platform regression coverage. One unsaved draft until a separately tested multi-draft parser/session contract. Preview cancellation, binary transport, page cache, structured diagnostics, Theme Inspector and full React migration follow measured evidence.

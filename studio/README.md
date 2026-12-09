@@ -118,3 +118,11 @@ Run browser verification from any directory inside the checkout:
     npm --prefix studio run test:browser
 
 On Linux, add --with-deps to the Playwright install command if system libraries are missing. The subshell keeps subsequent commands at repository root.
+
+## P2.2.1 Workbench & Performance — first slice
+
+React 19 and TypeScript own the activity strip, panel toggles, open-file tabs, quick open (Cmd/Ctrl+P) and a small command palette (Cmd/Ctrl+Shift+P). The tested editor and inspector/controller remain DOM islands during staged migration. Production esbuild bundle, no CDN. Run `npm --prefix studio run typecheck` before building.
+
+Clean tabs (up to 16) retain CodeMirror state, history, selection and scroll. Cached switches avoid IPC; clean file selection does not invalidate the document preview. An immutable scoped native project reader permits uncached reads during rendering. Save/reload/export/project changes and registry IPC still serialize. Unsaved changes still require explicit discard or save before switching (multi-draft is pending). Discard invalidates preview revision; stale renders cannot replace the latest preview. Explicit reload and compare-before-save remain. Cached files are not watched. Final-tab close disabled. No added filesystem permissions or script trust.
+
+Browser tests exercise delayed mocked preview, cached/uncached navigation, quick open, tab close and independent history. This is an ordering test, not a hardware benchmark. Native macOS release performance, multi-draft, cancellable rendering, split/resizable panes, layout persistence and full React migration are pending.

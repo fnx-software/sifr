@@ -37,6 +37,8 @@ impl StudioSession {
         Ok(Self{project,fonts:FontSystem::new(),swash:SwashCache::new(),layout:LayoutCache::default()})
     }
     pub fn info(&self)->Result<ProjectInfo,String>{self.project.info()}
+    /// Scoped read handle; no renderer state is shared.
+    pub fn project_snapshot(&self)->Project{self.project.clone()}
     pub fn read(&self,path:&str)->Result<TextFile,String>{self.project.read(path)}
     pub fn save(&self,path:&str,expected:&str,text:&str)->Result<TextFile,String>{self.project.save(path,expected,text)}
     pub fn registry(&self)->Result<Registry,String>{Registry::discover(&self.project)}

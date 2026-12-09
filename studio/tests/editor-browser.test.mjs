@@ -43,6 +43,7 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
             case "read_file":return {path:args.path,text:disk[args.path]};
             case "get_registry":return {primitives:[{id:"heading1",kind:"block",properties:["color","font_size"],formats:["pdf"],customization:"Heading"}],components:[{source:"data.toml",metadata:{name:"badge",title:"Badge card",description:"A reusable label",kind:"declarative",version:"1.0",api:1,fields:{label:{type:"string",required:true}}}}]};
             case "render_preview":
+              if(window.delayPreview)await new Promise(resolve=>setTimeout(resolve,window.delayPreview));
               if(args.text?.includes("INVALID"))throw new Error("Invalid source fixture");
               return {page:0,pages:1,png_base64:png,reused_blocks:0};
             case "save_file":
@@ -77,6 +78,27 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
       await page.waitForFunction(()=>document.querySelector("#file-name").textContent==="main.sifr"&&document.querySelector("#preview-state").textContent==="Up to date");
       await search.fill("");
       await page.getByRole("button",{name:"Primitives",exact:true}).click();
+      // File switching is independent of a deliberately slow preview.
+      const before=await page.evaluate(()=>window.calls.filter(c=>c.command==="render_preview").length);
+      await page.getByRole("button",{name:"Switch to data.toml",exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector("#file-name").textContent==="data.toml");
+      await page.getByRole("button",{name:"Switch to main.sifr",exact:true}).click();
+      assert.equal(await page.locator("#file-name").textContent(),"main.sifr");
+      assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.command==="render_preview").length),before);
+      await page.evaluate(()=>{window.delayPreview=1800;});
+      await page.locator("#refresh").click();
+      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Rendering…");
+      await page.getByRole("button",{name:"script.rhai",exact:true}).click();
+      assert.equal(await page.locator("#file-name").textContent(),"script.rhai");
+      assert.equal(await page.locator("#preview-state").textContent(),"Rendering…");
+      await page.getByRole("button",{name:"Quick open files",exact:true}).click();
+      await page.getByRole("textbox",{name:"Search project files"}).fill("main.sifr");
+      await page.getByRole("textbox",{name:"Search project files"}).press("Enter");
+      await page.waitForFunction(()=>document.querySelector("#file-name").textContent==="main.sifr");
+      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Up to date");
+      await page.evaluate(()=>{window.delayPreview=0;});
+      await page.getByRole("button",{name:"Close tab script.rhai",exact:true}).click();
+      await page.getByRole("button",{name:"Switch to script.rhai",exact:true}).waitFor({state:"detached"});
       const editor=page.locator(".cm-content");
       await editor.click();
       await page.waitForFunction(()=>document.querySelector("#line-ending").textContent==="CRLF");
@@ -97,6 +119,15 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
       await page.locator("#save").click();
       await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Up to date");
       assert.ok(await page.evaluate(()=>window.calls.some(c=>c.command==="save_file"&&c.args.expected==="# Title\r\n\r\nمرحبا\r\n\r\n## Section\r\n"&&c.args.text.includes("Section edited\r\n"))));
+      // The saved buffer retains independent undo history across tabs.
+      await page.getByRole("button",{name:"Switch to data.toml",exact:true}).click();
+      await page.getByRole("button",{name:"Switch to main.sifr",exact:true}).click();
+      await page.locator("#undo").click();
+      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Unsaved draft"));
+      assert.ok(!(await editor.textContent()).includes("Section edited"));
+      await page.locator("#redo").click();
+      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Up to date");
+      assert.equal(await page.locator("#save-state").textContent(),"Saved");
       await page.locator("#find").click();
       await page.locator(".cm-search").waitFor();
       await page.locator(".cm-search input[name=search]").fill("مرحبا");

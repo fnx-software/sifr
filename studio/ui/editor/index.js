@@ -5,7 +5,7 @@ import { defaultKeymap, history, historyKeymap, undo, redo } from "@codemirror/c
 import { HighlightStyle, syntaxHighlighting, bracketMatching } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { searchKeymap, highlightSelectionMatches, openSearchPanel, gotoLine } from "@codemirror/search";
-import { autocompletion, completionKeymap, startCompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { autocompletion, completionKeymap, startCompletion, closeCompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { completionAt, languageFor, outline, serializeSource, sourceSnapshot, utf8Bytes, MAX_BYTES } from "./model.js";
 import { sourceLanguage } from "./languages.js";
 
@@ -131,6 +131,22 @@ class SourceEditor {
     this.enabled = !!path;
     // A fresh state prevents undo from crossing a file/project boundary.
     this.view.setState(this.makeState(this.snapshot.normalized));
+    this.position();
+  }
+  captureSession() {
+    closeCompletion(this.view);
+    return {state:this.view.state,snapshot:this.snapshot,direction:this.direction,wrap:this.wrap,top:this.view.scrollDOM.scrollTop,left:this.view.scrollDOM.scrollLeft};
+  }
+  restoreSession(path,session) {
+    this.path=path;this.snapshot=session.snapshot;this.enabled=true;
+    this.direction=session.direction;this.wrap=session.wrap;
+    this.view.setState(session.state);
+    this.view.dispatch({effects:this.access.reconfigure(this.accessExtension())});
+    const restore=this.view.state;
+    this.view.scrollDOM.scrollTop=session.top;this.view.scrollDOM.scrollLeft=session.left;
+    this.view.requestMeasure({read:()=>null,write:()=>{
+      if(this.view.state===restore){this.view.scrollDOM.scrollTop=session.top;this.view.scrollDOM.scrollLeft=session.left;}
+    }});
     this.position();
   }
   setReadOnly(blocked) {

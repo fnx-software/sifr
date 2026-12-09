@@ -13,7 +13,7 @@
 <body>
 <header class="toolbar">
   <div class="identity"><span class="logo" aria-hidden="true">س</span><div><strong>Sifr Studio</strong><span class="subtle">Document workspace</span></div></div>
-  <div class="project-label" id="project-label">No project open</div>
+  <div class="project-label" id="project-label">No project open</div><div id="quick-open-host"></div>
   <div class="actions">
     <button id="new" type="button">New project</button>
     <button id="open" type="button">Open…</button>
@@ -21,13 +21,14 @@
     <button id="export" type="button" class="primary" disabled>Export…</button>
   </div>
 </header>
-<main class="workspace">
+<main class="workspace"><nav id="activity-host" class="activity-bar" aria-label="Workspace panels"></nav>
   <aside class="sidebar" aria-label="Project explorer">
     <div class="pane-heading"><h2>Project files</h2><button id="reload-file" class="quiet" disabled title="Reload file from disk">Reload</button></div>
     <div id="files" class="files"><p class="empty">Open a .sifr project to browse its source and theme files.</p></div>
     <div class="sidebar-foot"><span class="small-label">Project scope</span><p>Only local project files are accessible. Script metadata is readable; execution is disabled in this preview.</p></div>
   </aside>
   <section class="editor pane" aria-label="Source editor">
+    <div id="editor-tabs" class="editor-tabs" aria-label="Open files"></div>
     <div class="pane-heading"><div><h2 id="file-name">Source</h2><span id="save-state" class="subtle">No file selected</span></div><label class="direction">Direction <select id="direction"><option value="auto">Auto</option><option value="ltr">LTR</option><option value="rtl">RTL</option></select></label></div>
     <div class="editor-tools" role="group" aria-label="Source editing tools">
       <button id="undo" title="Undo (Cmd/Ctrl+Z)" disabled>Undo</button><button id="redo" title="Redo" disabled>Redo</button>
@@ -70,4 +71,5 @@
 <dialog id="confirm-dialog"><form method="dialog"><h2>Unsaved changes</h2><p>Discard changes to the current file? Saved files will not be affected.</p><div class="dialog-actions"><button value="cancel" autofocus>Cancel</button><button value="discard" class="danger">Discard</button></div></form></dialog>
 <dialog id="new-dialog"><form method="dialog"><h2>New project</h2><p>Choose a built-in template. The original template remains unchanged.</p><label>Template<select id="template-select" required></select></label><label>Project folder name<input id="project-name" maxlength="64" pattern="[A-Za-z0-9_-]+" required placeholder="my-book"></label><div class="dialog-actions"><button value="cancel" formnovalidate>Cancel</button><button value="create" class="primary">Choose location…</button></div></form></dialog>
 <dialog id="export-dialog"><form method="dialog"><h2>Export document</h2><p>Choose a new file. Studio never overwrites existing exports.</p><label>Format<select id="export-format"><option value="pdf">PDF — all pages</option><option value="png">PNG — current page</option></select></label><div class="dialog-actions"><button value="cancel">Cancel</button><button value="export" class="primary">Choose destination…</button></div></form></dialog>
+<div id="workbench-host"></div>
 </body></html>

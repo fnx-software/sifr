@@ -31,6 +31,7 @@ jobs:
         run: |
           npm --prefix studio ci --ignore-scripts --no-audit --no-fund
           npm --prefix studio test
+          npm --prefix studio run typecheck
           npm --prefix studio run build
           node --check studio/dist/app.js
       - name: Check native desktop target
@@ -60,6 +61,7 @@ jobs:
       - name: Test and bundle
         run: |
           npm --prefix studio test
+          npm --prefix studio run typecheck
           npm --prefix studio run build
       - name: Install browser test runtimes (Linux)
         if: runner.os == 'Linux'
