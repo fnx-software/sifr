@@ -125,3 +125,5 @@ PDF and PNG consume the same measured native drawing commands. HTML and EPUB gen
     sifr preview primitive-demo/main.sifr -f pdf
 
 The example runs without --allow-scripts, has six heading levels, English and Arabic paragraphs, bold/italic, quotation, callout, list and table. The local template manifest includes each individual style file. Regression tests exercise the cascade, geometry, all five outputs, validation and incremental invalidation. Independent publishing and editable-document checks additionally inspect emitted PDF paint, EPUBCheck and Word output.
+
+Paged table border widths apply to a single shared horizontal edge, including repeated-header segments at page/column transitions; zero-width borders do not emit strokes.

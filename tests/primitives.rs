@@ -130,3 +130,77 @@ fn native_heading6_and_callout_preserve_source_semantics(){
     export(&entry,"pdf");
     export(&entry,"html");
 }
+
+
+#[test]
+fn table_shared_horizontal_edges_are_not_double_painted() {
+    let f = Fixture::new();
+    let entry = f.0.join("table.sifr");
+    let theme = f.0.join("theme.toml");
+    let ink = [7, 83, 147];
+    for (count, direction, thickness) in [
+        (0, "ltr", 1.5_f32),
+        (45, "ltr", 1.5),
+        (45, "rtl", 1.5),
+        (45, "rtl", 0.0),
+    ] {
+        fs::write(&theme, format!(
+            "[primitives.table]\nborder_color=[7,83,147]\nborder_width={thickness}\n"
+        )).unwrap();
+        let mut source = format!(
+            "@theme(theme.toml)\n@page[size=a5,columns=2,column_gap=20,dir={direction}]\n| Name | Qty |\n| --- | --- |\n"
+        );
+        for i in 0..count {
+            source.push_str(&format!("| Item {i} | 1 |\n"));
+        }
+        fs::write(&entry, source).unwrap();
+        let doc = load_document(&entry, &PluginRegistry::new()).unwrap();
+        let pages = layout_pages(&doc, &mut cosmic_text::FontSystem::new()).unwrap();
+        let mut segments = 0;
+        let mut entries = 0;
+        let mut edges = 0;
+        for page in &pages {
+            let mut horizontal = Vec::new();
+            for cmd in page {
+                match cmd {
+                    DrawCmd::RichLine { spans, .. } => {
+                        let text = plain_text(spans);
+                        segments += usize::from(text == "Name");
+                        entries += usize::from(text.starts_with("Item "));
+                    }
+                    DrawCmd::Rect { x, y, w, h, color } if *color == ink => {
+                        assert!(thickness > 0.0, "Zero-width border painted");
+                        if *w > 40.0 {
+                            assert!((*h - thickness).abs() < 0.001);
+                            horizontal.push((*x, *y, *h));
+                        } else {
+                            assert!((*w - thickness).abs() < 0.001);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            horizontal.sort_by(|a,b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            for pair in horizontal.windows(2) {
+                let (x, y, h) = pair[0];
+                let (next_x, next_y, _) = pair[1];
+                if (x - next_x).abs() < 0.01 {
+                    assert!(next_y > y + h + 0.01, "Adjacent/doubled horizontal edges");
+                }
+            }
+            edges += horizontal.len();
+        }
+        assert_eq!(entries, count);
+        assert!(segments >= 1);
+        if count > 0 {
+            assert!(pages.len() > 1 && segments > pages.len(),
+                "Fixture must exercise page and column transitions");
+        }
+        if thickness > 0.0 {
+            // One bottom edge per data/header row and one top edge per segment.
+            assert_eq!(edges, count + 2 * segments);
+        } else {
+            assert_eq!(edges, 0);
+        }
+    }
+}

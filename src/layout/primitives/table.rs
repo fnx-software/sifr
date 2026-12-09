@@ -71,9 +71,15 @@ impl PageFlow<'_, '_> {
             x: left + total - border, y: top, w: border, h: row.height,
             color: p.border_color.unwrap_or(self.theme.accent_color),
         });
-        self.commands.push(DrawCmd::Rect {
-            x: left, y: top, w: total, h: border, color: p.border_color.unwrap_or(self.theme.accent_color),
-        });
+        // Each physical table segment starts with its (possibly repeated)
+        // header. Its top edge is drawn once; every row owns its bottom
+        // edge. Body rows must not draw a second stroke at the seam.
+        if header {
+            self.commands.push(DrawCmd::Rect {
+                x: left, y: top, w: total, h: border,
+                color: p.border_color.unwrap_or(self.theme.accent_color),
+            });
+        }
         self.commands.push(DrawCmd::Rect {
             x: left, y: top + row.height - border, w: total, h: border,
             color: p.border_color.unwrap_or(self.theme.accent_color),
