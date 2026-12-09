@@ -320,3 +320,221 @@ mod tests {
         assert!(p.validate(20.0,20.0).is_err());
     }
 }
+
+
+// SVG XML is a source format, not renderer input. All accepted markup is
+// lowered to the same bounded path model. No XML is copied to an exporter.
+const SVG_NS:&str="http://www.w3.org/2000/svg";
+
+#[derive(Clone,Copy)]
+struct SvgPaint {
+    fill:Option<[u8;3]>,
+    stroke:Option<[u8;3]>,
+    width:f32,
+}
+
+fn svg_color(s:&str)->Result<Option<[u8;3]>,String>{
+    if s=="none" {return Ok(None);}
+    if s=="black"{return Ok(Some([0,0,0]));}
+    if s=="white"{return Ok(Some([255,255,255]));}
+    let hex=s.strip_prefix('#').ok_or("SVG paint must be none, black, white or a literal hex RGB color")?;
+    if !hex.bytes().all(|b|b.is_ascii_hexdigit()){return Err("Invalid SVG hex color".into());}
+    let hex=match hex.len(){
+        3=>hex.chars().flat_map(|c|[c,c]).collect::<String>(),
+        6=>hex.to_owned(),
+        _=>return Err("SVG color requires 3 or 6 hex digits".into()),
+    };
+    let mut c=[0;3];
+    for i in 0..3{c[i]=u8::from_str_radix(&hex[i*2..i*2+2],16).map_err(|_|"Invalid SVG color")?;}
+    Ok(Some(c))
+}
+
+fn svg_number(s:&str)->Result<f32,String>{
+    let n=s.trim().parse::<f32>().map_err(|_|"Expected unitless finite SVG number")?;
+    if !(-4096.0..=4096.0).contains(&n){return Err("SVG number exceeds bounded range".into());}
+    Ok(n)
+}
+
+fn svg_numbers(s:&str)->Result<Vec<f32>,String>{
+    s.split(|c:char|c.is_ascii_whitespace()||c==',').filter(|s|!s.is_empty()).map(svg_number).collect()
+}
+
+fn svg_attr(node:roxmltree::Node<'_,'_>,name:&str,default:Option<f32>)->Result<f32,String>{
+    match node.attribute(name){
+        Some(s)=>svg_number(s),
+        None=>default.ok_or_else(||format!("Missing SVG attribute {name}")),
+    }
+}
+
+fn svg_attributes(node:roxmltree::Node<'_,'_>,specific:&[&str],group:bool)->Result<(),String>{
+    for attr in node.attributes(){
+        let name=attr.name();
+        let common=matches!(name,"fill"|"stroke"|"stroke-width"|"stroke-linecap"|"stroke-linejoin");
+        if attr.namespace().is_some() || !(common||specific.contains(&name)||(!group&&name=="opacity")){
+            return Err(format!("Unsupported SVG attribute: {name}"));
+        }
+        // Native renderers have a common round cap/join contract.
+        if matches!(name,"stroke-linecap"|"stroke-linejoin")&&attr.value()!="round"{
+            return Err("Only round SVG stroke caps/joins are supported".into());
+        }
+    }
+    Ok(())
+}
+
+fn svg_paint(node:roxmltree::Node<'_,'_>,mut paint:SvgPaint)->Result<SvgPaint,String>{
+    if let Some(s)=node.attribute("fill"){paint.fill=svg_color(s)?;}
+    if let Some(s)=node.attribute("stroke"){paint.stroke=svg_color(s)?;}
+    if let Some(s)=node.attribute("stroke-width"){paint.width=svg_number(s)?;}
+    if !(0.0..=24.0).contains(&paint.width){return Err("Invalid SVG stroke width".into());}
+    Ok(paint)
+}
+
+fn svg_transform(commands:&mut [PathCommand],origin:(f32,f32),scale:f32,offset:(f32,f32)){
+    use PathCommand::*;
+    let tx=|x:f32|(x-origin.0)*scale+offset.0;
+    let ty=|y:f32|(y-origin.1)*scale+offset.1;
+    for cmd in commands{
+        *cmd=match *cmd{
+            Move(x,y)=>Move(tx(x),ty(y)),Line(x,y)=>Line(tx(x),ty(y)),
+            Quad(a,b,x,y)=>Quad(tx(a),ty(b),tx(x),ty(y)),
+            Cubic(a,b,c,d,x,y)=>Cubic(tx(a),ty(b),tx(c),ty(d),tx(x),ty(y)),Close=>Close,
+        };
+    }
+}
+
+fn svg_children(node:roxmltree::Node<'_,'_>,paint:SvgPaint,paths:&mut Vec<VectorPath>,depth:usize)->Result<(),String>{
+    if depth>=MAX_DEPTH{return Err("SVG group depth exceeded".into());}
+    for child in node.children(){
+        if child.is_comment() || (child.is_text()&&child.text().unwrap_or("").trim().is_empty()){continue;}
+        if !child.is_element()||child.tag_name().namespace()!=Some(SVG_NS){return Err("Unsupported SVG node or namespace".into());}
+        let kind=child.tag_name().name();
+        if matches!(kind,"title"|"desc"){
+            if child.attributes().len()!=0 || child.children().any(|n|!n.is_text()){
+                return Err("SVG title/desc must be plain text".into());
+            }
+            continue; // the block's explicit alt is authoritative
+        }
+        if kind=="g"{
+            svg_attributes(child,&[],true)?;
+            svg_children(child,svg_paint(child,paint)?,paths,depth+1)?;
+            continue;
+        }
+        if child.children().any(|n|!n.is_comment()&&!(n.is_text()&&n.text().unwrap_or("").trim().is_empty())){
+            return Err("SVG shape cannot contain child markup".into());
+        }
+        let specific:&[&str]=match kind{
+            "rect"=>&["x","y","width","height"],
+            "circle"=>&["cx","cy","r"],
+            "ellipse"=>&["cx","cy","rx","ry"],
+            "line"=>&["x1","y1","x2","y2"],
+            "polygon"|"polyline"=>&["points"],
+            "path"=>&["d"],
+            _=>return Err(format!("Unsupported SVG element: {kind}")),
+        };
+        svg_attributes(child,specific,false)?;
+        let p=svg_paint(child,paint)?;
+        let opacity=svg_attr(child,"opacity",Some(1.0))?;
+        let n=|key,default|svg_attr(child,key,default);
+        let commands=match kind{
+            "rect"=>{
+                let (x,y,w,h)=(n("x",Some(0.0))?,n("y",Some(0.0))?,n("width",None)?,n("height",None)?);
+                if w<=0.0||h<=0.0{return Err("Invalid SVG rectangle".into());}
+                rectangle(x,y,w,h)
+            }
+            "circle"|"ellipse"=>{
+                let (x,y)=(n("cx",Some(0.0))?,n("cy",Some(0.0))?);
+                let (rx,ry)=if kind=="circle"{let r=n("r",None)?;(r,r)}else{(n("rx",None)?,n("ry",None)?)};
+                if rx<=0.0||ry<=0.0{return Err("Invalid SVG ellipse".into());}
+                ellipse(x,y,rx,ry)
+            }
+            "line"=>{
+                let (x1,y1,x2,y2)=(n("x1",Some(0.0))?,n("y1",Some(0.0))?,n("x2",Some(0.0))?,n("y2",Some(0.0))?);
+                if p.stroke.is_none()||(x1==x2&&y1==y2){return Err("SVG line requires a visible stroke and distinct endpoints".into());}
+                vec![PathCommand::Move(x1,y1),PathCommand::Line(x2,y2)]
+            }
+            "polygon"|"polyline"=>{
+                let values=svg_numbers(child.attribute("points").ok_or("Missing SVG points")?)?;
+                if values.len()%2!=0||values.len()<if kind=="polygon"{6}else{4}||values.len()>128{return Err("Invalid SVG points".into());}
+                let mut commands=Vec::new();
+                for point in values.chunks_exact(2){commands.push(if commands.is_empty(){PathCommand::Move(point[0],point[1])}else{PathCommand::Line(point[0],point[1])});}
+                if kind=="polygon"{commands.push(PathCommand::Close);}
+                commands
+            }
+            "path"=>parse_svg_path(child.attribute("d").ok_or("Missing SVG path data")?)?,
+            _=>unreachable!(),
+        };
+        let fill=if kind=="line"{None}else{p.fill};
+        if fill.is_none()&&p.stroke.is_none(){return Err("SVG shape must have paint".into());}
+        if p.stroke.is_some()&&p.width<=0.0{return Err("SVG stroke must have positive width".into());}
+        paths.push(VectorPath{commands,fill,stroke:p.stroke,stroke_width:if p.stroke.is_some(){p.width}else{0.0},opacity});
+        if paths.len()>MAX_PATHS{return Err("SVG path count exceeded".into());}
+    }
+    Ok(())
+}
+
+pub(super) fn parse_svg_xml(source:&str,width:f32,height:f32,alt:String)->Result<VectorSpec,String>{
+    if source.len()>8192||source.contains("<!DOCTYPE"){return Err("SVG XML exceeds 8 KiB or contains a DTD".into());}
+    if !(1.0..=1024.0).contains(&width)||!(1.0..=1024.0).contains(&height){return Err("Invalid SVG viewport dimensions".into());}
+    let options=roxmltree::ParsingOptions{allow_dtd:false,nodes_limit:256,..Default::default()};
+    let doc=roxmltree::Document::parse_with_options(source,options).map_err(|e|format!("Invalid SVG XML: {e}"))?;
+    if doc.descendants().any(|n|n.is_pi()){return Err("SVG processing instructions are forbidden".into());}
+    let root=doc.root_element();
+    if root.tag_name().name()!="svg"||root.tag_name().namespace()!=Some(SVG_NS){return Err("SVG XML requires a namespaced svg root".into());}
+    svg_attributes(root,&["viewBox","width","height"],true)?;
+    let view=svg_numbers(root.attribute("viewBox").ok_or("SVG XML requires viewBox")?)?;
+    if view.len()!=4||view[2]<1.0||view[3]<1.0{return Err("Invalid SVG viewBox".into());}
+    // Explicit block dimensions are authoritative. Root width/height may
+    // be unitless or px/pt, but are not evaluated as CSS.
+    for name in ["width","height"]{
+        if let Some(s)=root.attribute(name){
+            let s=s.strip_suffix("px").or_else(||s.strip_suffix("pt")).unwrap_or(s);
+            if svg_number(s)?<=0.0{return Err("Invalid SVG root dimension".into());}
+        }
+    }
+    let scale=(width/view[2]).min(height/view[3]);
+    let offset=((width-view[2]*scale)/2.0,(height-view[3]*scale)/2.0);
+    let mut paths=Vec::new();
+    let paint=svg_paint(root,SvgPaint{fill:Some([0,0,0]),stroke:None,width:1.0})?;
+    svg_children(root,paint,&mut paths,0)?;
+    for p in &mut paths{
+        // Reject geometry outside its original viewBox, even if letterboxing
+        // would hide it. Never silently crop an unsupported graphic.
+        let mut local=p.clone();
+        svg_transform(&mut local.commands,(view[0],view[1]),1.0,(0.0,0.0));
+        local.validate(view[2],view[3])?;
+        svg_transform(&mut p.commands,(view[0],view[1]),scale,offset);
+        p.stroke_width*=scale;
+    }
+    let spec=VectorSpec{width,height,alt,paths};
+    spec.validate()?;
+    Ok(spec)
+}
+
+#[cfg(test)]
+mod svg_xml_tests {
+    use super::*;
+
+    #[test]
+    fn xml_is_lowered_to_validated_paths_and_scaled_viewbox(){
+        let source=r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 20 40 20" width="40px" height="20px"><g fill="#0A8" stroke="none"><rect x="10" y="20" width="40" height="20"/><path d="M20 25L40 25L30 35Z" fill="#fff"/></g></svg>"##;
+        let vector=parse_svg_xml(source,80.0,40.0,"Seal".into()).unwrap();
+        assert_eq!(vector.paths.len(),2);
+        assert_eq!(vector.paths[0].fill,Some([0,170,136]));
+        assert_eq!(vector.paths[0].commands[0],PathCommand::Move(0.0,0.0));
+        assert_eq!(vector.paths[1].commands[0],PathCommand::Move(20.0,10.0));
+    }
+
+    #[test]
+    fn svg_xml_rejects_active_or_unsupported_content(){
+        for element in [
+            "<script>alert(1)</script>","<foreignObject/>","<image href='https://example.invalid/x'/>",
+            "<path d='M1 1L8 8' onclick='alert(1)'/>","<rect width='5' height='5' style='fill:red'/>",
+            "<rect width='5' height='5' fill='url(#x)'/>","<g transform='rotate(3)'/>",
+            "<path d='M1 1 L99 99'/>","<use href='#x'/>","<path d='M1 1L8 8' stroke='red'/>",
+        ]{
+            let source=format!("<svg xmlns='{SVG_NS}' viewBox='0 0 10 10'>{element}</svg>");
+            assert!(parse_svg_xml(&source,10.0,10.0,"Icon".into()).is_err(),"{element}");
+        }
+        assert!(parse_svg_xml("<!DOCTYPE svg [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><svg/>",10.0,10.0,"X".into()).is_err());
+    }
+}

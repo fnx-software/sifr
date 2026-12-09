@@ -108,7 +108,8 @@ fn read_script(path: &Path) -> Result<String, String> {
 
 pub(super) struct Runtime {
     engine: Engine,
-    scripts: HashMap<PathBuf, AST>,
+    scripts: HashMap<(PathBuf,u32), AST>,
+    sources: HashMap<PathBuf,String>,
     digests: ScriptDigests,
     calls: usize,
     total_text: usize,
@@ -135,7 +136,7 @@ impl Runtime {
         }
         engine.on_print(|_| {});
         engine.on_debug(|_, _, _| {});
-        Self { engine, scripts: HashMap::new(), digests: ScriptDigests::new(), calls: 0, total_text: 0 }
+        Self { engine, scripts: HashMap::new(), sources: HashMap::new(), digests: ScriptDigests::new(), calls: 0, total_text: 0 }
     }
 
     pub(super) fn into_digests(self) -> ScriptDigests { self.digests }
@@ -146,11 +147,21 @@ impl Runtime {
         if self.calls > MAX_CALLS { return Err("Document exceeds 256 script component invocations".into()); }
         let values = schema::bind_fields(name, &program.metadata.fields, params)?;
         let path = script_path(program)?;
-        if !self.scripts.contains_key(&path) {
-            let source = read_script(&path)?;
-            let ast = self.engine.compile(&source).map_err(|e| format!("Script component {name}: {e}"))?;
-            self.digests.insert(path.clone(), script_digest(source.as_bytes()));
-            self.scripts.insert(path.clone(), ast);
+        // Rhai counts nested entries cumulatively. API v2 needs a larger but
+        // finite aggregate value budget; the decoder still enforces every
+        // per-node field/geometry limit and document-wide output budget.
+        let api=program.metadata.api;
+        self.engine.set_max_map_size(if api==2 { 2048 } else { 64 });
+        self.engine.set_max_array_size(if api==2 { 2048 } else { 128 });
+        if !self.sources.contains_key(&path) {
+            let source=read_script(&path)?;
+            self.digests.insert(path.clone(),script_digest(source.as_bytes()));
+            self.sources.insert(path.clone(),source);
+        }
+        let key=(path.clone(),api);
+        if !self.scripts.contains_key(&key) {
+            let ast=self.engine.compile(&self.sources[&path]).map_err(|e|format!("Script component {name}: {e}"))?;
+            self.scripts.insert(key.clone(),ast);
         }
         let mut args = Map::new();
         // No shared scope or host I/O/randomness/time APIs: identical script bytes
@@ -167,7 +178,7 @@ impl Runtime {
         }
         let mut scope = Scope::new();
         scope.push_constant("args", args);
-        let result: Array = self.engine.eval_ast_with_scope(&mut scope, &self.scripts[&path])
+        let result: Array = self.engine.eval_ast_with_scope(&mut scope, &self.scripts[&key])
             .map_err(|e| format!("Script component {name}: {e}"))?;
         let mut budget = MAX_CALL_TEXT.min(MAX_TOTAL_TEXT.saturating_sub(self.total_text));
         let initial = budget;
@@ -345,6 +356,11 @@ fn decode_vector(object: &mut Map, budget: &mut usize) -> Result<VectorSpec,Stri
     let height = coordinate(take(object,"height")?)?;
     let alt = text(take(object,"alt")?)?;
     *budget = budget.checked_sub(alt.len()).ok_or("Script output text budget exceeded")?;
+    if let Some(source)=object.remove("source") {
+        let source=text(source)?;
+        *budget=budget.checked_sub(source.len()).ok_or("Script output text budget exceeded")?;
+        return design::parse_svg_xml(&source,width,height,alt);
+    }
     let mut paths = Vec::new();
     for value in array(take(object,"paths")?,1,design::MAX_PATHS)? {
         let mut path = map(value)?;

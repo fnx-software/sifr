@@ -18,4 +18,4 @@ The initial New Project gallery can list the Rust embedded starter catalog and c
 
 A template may carry a programmable component. The ordinary writer will choose the component and fill declared inputs using the script-free `sifr::parser::inspect_components` metadata API (or CLI `sifr components components.toml`); the developer edits the local Rhai file. Do not automatically enable scripts. Provide a separate trusted-project consent and use the same Rust parser opt-in; no privileged WebView JavaScript or dynamic native plugins. Actual Studio UI remains future work.
 
-The API v2 design nodes remain renderer-independent. Studio should use the same frame/path validation and component catalog, rather than injecting arbitrary SVG or HTML into a privileged view. See [advanced components](advanced-components.md); no visual designer is implemented by the CLI.
+The API v2 design nodes remain renderer-independent. Studio should use the same frame/path validation and component catalog, rather than injecting SVG source or HTML into a privileged view. See [advanced components](advanced-components.md); no visual designer is implemented by the CLI.

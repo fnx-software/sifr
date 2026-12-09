@@ -89,9 +89,10 @@ fn nested_components_reject_cycles_unknowns_versions_and_unsafe_vectors(){
         let error=load_document(&entry,&allowed()).err().unwrap();
         assert!(error.to_lowercase().contains(&expected.to_lowercase()),"{expected}: {error}");
     }
-    fs::write(&script,&original).unwrap();
+    fs::write(&script,r#"[#{kind:"container",children:[#{kind:"paragraph",spans:["Text"]}]}]"#).unwrap();
     fs::write(&data,original_data.replace("api = 2","api = 1")).unwrap();
     assert!(load_document(&entry,&allowed()).err().unwrap().contains("API 1"));
+    fs::write(&script,&original).unwrap();
     fs::write(&data,original_data.replace("opacity = 1","opacity = 2").replace("padding = 14","padding = -1")).unwrap();
     assert!(load_document(&entry,&allowed()).is_err());
     fs::write(&data,&original_data).unwrap();

@@ -1,6 +1,6 @@
 # Advanced component design (API v2, P1 development)
 
-This is an additive component contract on top of API v1. The writer still invokes the same directive; developers opt in to api = 2 for new output kinds. No new Cargo dependencies, native ABI, browser runtime, CSS cascade or second layout engine. All script execution is still explicitly enabled for trusted projects.
+This is an additive component contract on top of API v1. The writer still invokes the same directive; developers opt in to api = 2 for new output kinds. The existing locked XML-parser crate is now a direct dependency for strict SVG ingestion. No new package versions, native ABI, browser runtime, CSS cascade or second layout engine. All script execution is still explicitly enabled for trusted projects.
 
 ## Run the bilingual sample
 
@@ -67,7 +67,11 @@ The vector and svg output kinds accept width, height (points; 1–1024), require
           fill:[252,244,218],stroke:[68,38,30],stroke_width:1}
     ]}
 
-The bounded SVG path-data parser accepts absolute M L H V Q C Z, repeated numeric groups, compact numbers, exponents and commas. Relative commands, arcs, shorthand curves, raw SVG XML, arbitrary SVG file import, external resources, links, text, filters, gradients, scripts, transforms and CSS are deliberately not supported. The engine builds the actual SVG from validated commands; it does not embed raw user XML. All points/control points and the stroke must fit the viewport. Use the shared geometry rather than separate assets per exporter. Vectors shrink proportionally to the available column/cell width.
+The bounded SVG path-data parser accepts absolute M L H V Q C Z, repeated numeric groups, compact numbers, exponents and commas. Relative commands, arcs, shorthand curves, arbitrary SVG file import, external resources, links, text, filters, gradients, scripts, transforms and CSS are deliberately not supported. A bounded inline SVG XML alternative is also available through `source` instead of `paths`:
+
+    #{kind:"svg",width:48,height:48,alt:"Seal",source:"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><circle cx='24' cy='24' r='20' fill='#7D291B'/></svg>"}
+
+The parser accepts only a namespaced svg root with viewBox, bounded groups, rect/circle/ellipse/line/polygon/polyline/path, literal RGB hex (plus black/white/none), numeric geometry, inherited fill/stroke and per-shape opacity. DTDs, processing instructions, arbitrary attributes, transforms, CSS, URLs, external entities, event handlers, foreign namespaces and active elements are rejected. Explicit block dimensions override root dimensions; the viewBox is uniformly scaled and centered. No source XML is embedded in any export. The engine rebuilds SVG from validated paths. All points/control points and the stroke must fit the viewport. Use the shared geometry rather than separate assets per exporter. Vectors shrink proportionally to the available column/cell width.
 
 ## Export behavior
 
@@ -83,7 +87,7 @@ DOCX is not fixed layout; Word controls reflow, table heights and font metrics. 
 
 ## Bounds and verification
 
-The existing 256 script-call limit and interpreter/text budgets remain. The host also limits component invocations to 1024, expanded component nodes to 4096, composition/container depth to 8, named object styles to 256, expanded children per container to 64, paths per graphic to 32 and segments per path to 128. The document is limited to 256 graphics, 32768 vector segments and 32 million fallback raster pixels. Cycles fail with the component chain. Nested script dependencies use the P0 actual-source fingerprints; changing a style changes the expanded semantic block and invalidates the corresponding incremental layout.
+The existing 256 script-call limit and interpreter/text budgets remain. API v1 retains 64 map entries and 128 array entries. API v2 allows 2048 aggregate map/array entries per value (Rhai counts nested values); the host independently validates nodes, geometry and document-wide output. The same script bytes are cached per path and ASTs per (path, API version). The host also limits component invocations to 1024, expanded component nodes to 4096, composition/container depth to 8, named object styles to 256, expanded children per container to 64, paths per graphic to 32 and segments per path to 128. The document is limited to 256 graphics, 32768 vector segments and 32 million fallback raster pixels. Cycles fail with the component chain. Nested script dependencies use the P0 actual-source fingerprints; changing a style changes the expanded semantic block and invalidates the corresponding incremental layout.
 
 Run:
     cargo test --locked --all-targets

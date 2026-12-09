@@ -32,3 +32,5 @@ This candidate retains the existing declarative syntax. It is not a promise of c
 - Component P0 follow-up: shared typed input schemas with defaults/range validation, additive metadata and script-free inspection, ordered deterministic binding and expansion regression checks, content-sensitive Rhai reload and watch error recovery. Existing string parameters and declarative defaults remain supported. No added dependencies or Studio UI.
 
 - Component SDK P1 development: API v2 named object styles, bounded host-side component composition and cycles/budgets, atomic nested multi-column frames, shared vector paths with safe SVG generation and native PDF/PNG painting, editable DOCX table/image fallback. Bilingual advanced template, five-format regression and independent publishing/Word checks. No new Cargo dependencies.
+
+- API v2 follows aggregate Rhai map/array budgets with API v1 bounds unchanged; add strict inline SVG XML ingestion via the already locked roxmltree crate (no new package versions), with unsafe markup rejection and actual shared path lowering.
