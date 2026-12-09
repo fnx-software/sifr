@@ -38,6 +38,13 @@ $("outline").addEventListener("change",()=>{
 for(const [id,action] of [["undo",()=>editor.undo()],["redo",()=>editor.redo()],["find",()=>editor.find()],["goto-line",()=>editor.goToLine()],["complete",()=>editor.complete()]]){
   $(id).addEventListener("click",()=>{if(!state.busy&&state.file)action();});
 }
+// The editor owns its completion popup. A mouse press on Suggest must not
+// blur the editor: CodeMirror schedules closeCompletion after a blur, which
+// can race with the explicit startCompletion (notably on macOS WebKit).
+// Keep normal keyboard focus/activation and normal blur elsewhere.
+$("complete").addEventListener("mousedown",event=>{
+  if(event.button===0&&!$("complete").disabled)event.preventDefault();
+});
 $("wrap").addEventListener("click",()=>{
   if(state.busy||!state.file)return;
   const wrap=$("wrap").getAttribute("aria-pressed")!=="true";

@@ -41,7 +41,13 @@ jobs:
           name: studio-cargo-lock
           path: studio/src-tauri/Cargo.lock
   editor-browser:
-    runs-on: ubuntu-latest
+    name: editor-browser (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
@@ -55,15 +61,20 @@ jobs:
         run: |
           npm --prefix studio test
           npm --prefix studio run build
-      - name: Install browser test runtimes
+      - name: Install browser test runtimes (Linux)
+        if: runner.os == 'Linux'
         working-directory: studio
         run: npx --no-install playwright install --with-deps chromium webkit
+      - name: Install browser test runtimes (macOS)
+        if: runner.os == 'macOS'
+        working-directory: studio
+        run: npx --no-install playwright install chromium webkit
       - name: Test editor in Chromium and WebKit
         run: npm --prefix studio run test:browser
       - name: Upload browser screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: studio-editor-browser
+          name: studio-editor-browser-${{ matrix.os }}
           path: studio/test-results/
           if-no-files-found: ignore

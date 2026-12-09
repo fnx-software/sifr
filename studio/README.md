@@ -8,6 +8,10 @@ P2.1 bundles CodeMirror 6 with esbuild. Node is required at frontend build time 
 
 ## Run from the repository root
 
+From any directory inside the checkout, first run:
+
+    cd "$(git rev-parse --show-toplevel)"
+
 macOS: install the Xcode command-line tools if needed, and use the Rust stable
 toolchain already used for Sifr. Linux requires the Tauri system dependencies
 (WebKitGTK 4.1, etc.). See https://v2.tauri.app/start/prerequisites/.
@@ -100,3 +104,17 @@ The frontend package-lock.json is committed, including macOS/Linux/Windows optio
 ## P2.2 registry discovery — first slice
 
 Search the native/project registry by name, description, property, field, format or declaration path. Filter by kinds discovered from Rust metadata; clear filters on an empty result. The detail panel shows component API/version, declaration path, field count and typed constraints. Open declaration uses the same scoped file-switch/discard flow. Registry data remains saved-source metadata; no script execution or visual component builder. Theme/effects editing and comment-preserving TOML updates are separate work.
+
+## Cross-platform completion regression
+
+The Suggest toolbar button preserves editor focus on mouse activation so CodeMirror's delayed close-on-blur cannot race with an explicit completion request. Keyboard activation and ordinary blur remain supported. The browser test checks both automatic and explicit completion, including toolbar activation; diagnostics are captured before screenshot automation. Studio CI runs browser tests on Linux and Intel macOS 26. This is a browser regression gate with mocked IPC, not a native Tauri/macOS test.
+
+Run browser verification from any directory inside the checkout:
+
+    cd "$(git rev-parse --show-toplevel)"
+    npm --prefix studio ci --ignore-scripts
+    npm --prefix studio run build
+    (cd studio && npx --no-install playwright install chromium webkit)
+    npm --prefix studio run test:browser
+
+On Linux, add --with-deps to the Playwright install command if system libraries are missing. The subshell keeps subsequent commands at repository root.

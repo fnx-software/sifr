@@ -112,10 +112,32 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
       await page.keyboard.insertText("\n@pa");
       await page.waitForFunction(()=>document.querySelector("#save-state").textContent==="Unsaved changes");
       await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Unsaved draft"));
+      // Exercise the actual auto-open -> toolbar -> explicit-open sequence.
+      // Waiting for the expected option in one predicate avoids a separate
+      // visibility/read race when the menu is being recalculated.
+      const suggestionVisible=()=>page.waitForFunction(()=>{
+        const menu=document.querySelector(".cm-tooltip-autocomplete");
+        return menu?.getClientRects().length>0&&menu.textContent.includes("@pagebreak");
+      });
+      await suggestionVisible();
+      assert.equal(await editor.evaluate(el=>document.activeElement===el),true);
       await page.locator("#complete").click();
-      await page.locator(".cm-tooltip-autocomplete").waitFor();
-      assert.ok((await page.locator(".cm-tooltip-autocomplete").textContent()).includes("@pagebreak"));
+      await suggestionVisible();
+      // CodeMirror's delayed blur handler must not close the menu after the
+      // pointer activates Suggest. Also assert the editor retained focus.
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,30)))));
+      assert.equal(await editor.evaluate(el=>document.activeElement===el),true);
+      assert.ok((await page.locator(".cm-tooltip-autocomplete").textContent({timeout:3000})).includes("@pagebreak"));
       await editor.press("Escape");
+      await page.locator(".cm-tooltip-autocomplete").waitFor({state:"hidden"});
+      // Explicit completion must also work when no popup is already open,
+      // including keyboard activation of the toolbar button.
+      await page.locator("#complete").focus();
+      await page.keyboard.press("Enter");
+      await suggestionVisible();
+      assert.equal(await editor.evaluate(el=>document.activeElement===el),true);
+      await editor.press("Escape");
+      await page.locator(".cm-tooltip-autocomplete").waitFor({state:"hidden"});
       await page.keyboard.insertText(" INVALID");
       await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Layout error"));
       assert.equal(await page.locator("#page-image").isVisible(),true);
@@ -176,14 +198,20 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
     }catch(error){
       await mkdir(screenshots,{recursive:true});
       for(const page of browser.contexts().flatMap(c=>c.pages())){
-        await page.screenshot({path:join(screenshots,name+"-failure.png"),caret:"initial"}).catch(()=>{});
+        // Snapshot diagnostics before screenshot automation can inject CSS
+        // and generate its own CSP violation in WebKit.
         console.log("Failure UI state",await page.evaluate(()=>({
           file:document.querySelector("#file-name")?.textContent,
           saved:document.querySelector("#save-state")?.textContent,
           preview:document.querySelector("#preview-state")?.textContent,
           status:document.querySelector("#status")?.textContent,
+          cursor:document.querySelector("#cursor-position")?.textContent,
+          focused:document.activeElement?.className||document.activeElement?.id,
+          completion:document.querySelector(".cm-tooltip-autocomplete")?.textContent,
+          sourceTail:document.querySelector(".cm-content")?.innerText?.slice(-200),
           violations:window.violations
         })).catch(()=>null));
+        await page.screenshot({path:join(screenshots,name+"-failure.png"),caret:"initial"}).catch(()=>{});
       }
       throw error;
     }finally{await browser.close();}
