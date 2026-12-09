@@ -42,6 +42,7 @@ pub struct Theme {
     pub card_bg: [u8; 3],
     pub shape_color: [u8; 3],
     pub effects: Effects,
+    pub primitives: crate::primitives::PrimitiveStyles,
     pub margin: f32,
     pub columns: u8,
     pub column_gap: f32,
@@ -74,6 +75,7 @@ impl Default for Theme {
             card_bg: [247, 240, 224],
             shape_color: [180, 75, 45],
             effects: Effects::default(),
+            primitives: Default::default(),
             margin: 48.0,
             columns: 1,
             column_gap: 18.0,
@@ -93,6 +95,7 @@ impl Default for Theme {
 impl Theme {
     pub fn validate(&self) -> Result<(), String> {
         self.effects.validate()?;
+        self.primitives.validate()?;
         if self.page_size.eq_ignore_ascii_case("custom") {
             let (Some(w), Some(h)) = (self.page_width, self.page_height) else {
                 return Err("Custom page size requires page_width and page_height in points".into());
@@ -124,6 +127,17 @@ impl Theme {
         {
             return Err("Invalid font size or line height".to_string());
         }
+        for d in crate::primitives::CATALOG {
+            let p=self.primitives.get(d.id);
+            let base_size=if let Some(heading)=d.heading {self.font_size+heading.size_delta}
+                else if d.id=="table" {self.font_size*0.9}
+                else if d.id=="code_block" {self.font_size*0.85}
+                else {self.font_size};
+            let size=p.font_size.unwrap_or(base_size);
+            if p.line_height.is_some_and(|v|v<size || v>h-2.0*self.margin) {
+                return Err(format!("Primitive {} has invalid resolved line_height",d.id));
+            }
+        }
         if self.page_number_start == 0 {
             return Err("Page numbering must start at 1 or greater".to_string());
         }
@@ -145,6 +159,8 @@ impl Theme {
         }
         Ok(())
     }
+
+    pub fn primitive(&self, id:&str)->crate::primitives::StyleOverride { self.primitives.get(id) }
 
     /// Space outside the bleed area reserved for crop marks.
     pub fn mark_space(&self) -> f32 { if self.crop_marks { 18.0 } else { 0.0 } }

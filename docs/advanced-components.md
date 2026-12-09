@@ -99,3 +99,7 @@ Run:
     python3 scripts/verify_advanced_components.py target/release/sifr docx
 
 The last two independent checks require Poppler/EPUBCheck and LibreOffice respectively. Visual human acceptance of the sample remains a separate gate.
+
+## Native primitive overrides
+
+API v2 accepts Heading 6; user-defined components share the primitive style layer. Named ObjectStyles remain explicit frame styles. See [primitive components](primitives.md) for the independent native catalog, typed overrides and precedence.

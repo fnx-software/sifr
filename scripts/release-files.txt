@@ -8,6 +8,7 @@ docs/components.md
 docs/docx.md
 docs/effects.md
 docs/interactive.md
+docs/primitives.md
 docs/programmed-components.md
 docs/publishing.md
 docs/release.md
@@ -37,6 +38,13 @@ example/interactive.sifr
 example/markdown.sifr
 example/monsters.toml
 example/positioning.sifr
+example/primitive-pack/main.sifr
+example/primitive-pack/primitives/callout.toml
+example/primitive-pack/primitives/heading1.toml
+example/primitive-pack/primitives/inline.toml
+example/primitive-pack/primitives/table.toml
+example/primitive-pack/template.toml
+example/primitive-pack/theme.toml
 example/print-marks.sifr
 example/publication.sifr
 example/publication.toml

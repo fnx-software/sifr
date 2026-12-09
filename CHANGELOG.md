@@ -36,3 +36,7 @@ This candidate retains the existing declarative syntax. It is not a promise of c
 - API v2 follows aggregate Rhai map/array budgets with API v1 bounds unchanged; add strict inline SVG XML ingestion via the already locked roxmltree crate (no new package versions), with unsafe markup rejection and actual shared path lowering.
 
 - P1 visual QA: independent object-style paragraph direction prevents neutral numeric expressions from reversing in RTL frames without changing grid order; regressions check shared layout and actual Poppler word coordinates, EPUB paragraph direction and Word bidi properties.
+
+- Pre-Studio primitive architecture: 39 independent native definitions, extracted paged layout implementations, typed property-level data/template/native-host plugin/user-theme override cascade, script-free primitive catalog, Heading 6 and native callouts. Apply supported style overrides to the native paged and semantic output paths, preserve authored inline semantics, and invalidate cached layout after style changes. Add a bilingual file-per-style template and validation/export regressions. No new dependencies or dynamic plugin loading.
+
+- Pre-Studio visual QA: draw each horizontal table seam once in paged exports; preserve the requested border width across row, column and page transitions, including repeated headers and zero-width borders.

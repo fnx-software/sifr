@@ -81,3 +81,5 @@ Limits: 64 KiB script, 50,000 interpreter operations per call, 16 call levels, 2
 ## API v2 — advanced component design
 
 See [Advanced components](advanced-components.md) for named object styles, bounded nested component calls, measured containers and vector/SVG output. API v1 remains supported with its original output kinds; v2 is opt-in per script declaration.
+
+API v2 additionally accepts heading level 6; API v1 remains 1–5. Native primitive style patches do not execute Rhai and can be loaded without script permission. See [primitive components](primitives.md).

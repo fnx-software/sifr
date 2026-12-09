@@ -74,7 +74,7 @@ impl<'a> Builder<'a> {
         if span.bold { props.push_str("<w:b/><w:bCs/>"); }
         if span.italic { props.push_str("<w:i/><w:iCs/>"); }
         if span.strikethrough { props.push_str("<w:strike/>"); }
-        if let Some(rgb) = span.foreground.or(span.link.as_ref().map(|_| self.doc.theme.accent_color)) {
+        if let Some(rgb) = self.doc.theme.primitives.inline_color(span).or(span.link.as_ref().map(|_| self.doc.theme.accent_color)) {
             write!(props, "<w:color w:val=\"{}\"/>", color(rgb)).unwrap();
         }
         if span.link.is_some() { props.push_str("<w:u w:val=\"single\"/>"); }
@@ -134,6 +134,7 @@ impl<'a> Builder<'a> {
         if columns == 0 || columns > 64 || rows.iter().any(|row| row.len() != columns) {
             return Err("Invalid DOCX table geometry".into());
         }
+        let p=self.doc.theme.primitive(if has_header {"table"}else{"grid"});
         let width = twip(self.column_width / columns as f32).max(1);
         let table_rtl = if has_header {
             let header: Vec<_> = rows[0].iter().flatten().cloned().collect();
@@ -142,7 +143,9 @@ impl<'a> Builder<'a> {
         let bidi = if table_rtl { "<w:bidiVisual/>" } else { "<w:bidiVisual w:val=\"0\"/>" };
         let mut out = format!("<w:tbl><w:tblPr>{bidi}<w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders>");
         for edge in ["top","left","bottom","right","insideH","insideV"] {
-            write!(out, "<w:{edge} w:val=\"single\" w:sz=\"4\" w:color=\"D0D0D0\"/>").unwrap();
+            let size=p.border_width.map(|v|(v*8.0).round() as u32).unwrap_or(4);
+            let val=if size==0 {"nil"}else{"single"};
+            write!(out,"<w:{edge} w:val=\"{val}\" w:sz=\"{size}\" w:color=\"{}\"/>",color(p.border_color.unwrap_or([208,208,208]))).unwrap();
         }
         out.push_str("</w:tblBorders><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>");
         for _ in 0..columns { write!(out, "<w:gridCol w:w=\"{width}\"/>").unwrap(); }
@@ -153,10 +156,21 @@ impl<'a> Builder<'a> {
             if header { out.push_str("<w:trPr><w:tblHeader/></w:trPr>"); }
             for cell in row {
                 write!(out, "<w:tc><w:tcPr><w:tcW w:w=\"{width}\" w:type=\"dxa\"/>").unwrap();
-                if header { write!(out, "<w:shd w:fill=\"{}\" w:val=\"clear\"/>", color(self.doc.theme.card_bg)).unwrap(); }
+                if header || (!has_header && p.background.is_some()) {
+                    write!(out,"<w:shd w:fill=\"{}\" w:val=\"clear\"/>",color(p.background.unwrap_or(self.doc.theme.card_bg))).unwrap();
+                }
+                if let Some(padding)=p.padding {
+                    out.push_str("<w:tcMar>");
+                    for edge in ["top","left","bottom","right"]{write!(out,"<w:{edge} w:w=\"{}\" w:type=\"dxa\"/>",twip(padding)).unwrap();}
+                    out.push_str("</w:tcMar>");
+                }
                 out.push_str("</w:tcPr>");
-                let spans = if header { cell.iter().map(|s| RichSpan { bold: true, ..s.clone() }).collect() } else { cell.clone() };
-                out.push_str(&self.paragraph(&spans, "Normal", None)?);
+                let spans=cell.iter().map(|s| {
+                    let mut span=if header {self.doc.theme.primitives.automatic_bold(s,p.color.unwrap_or(self.doc.theme.text_color))}else{s.clone()};
+                    span.foreground=self.doc.theme.primitives.inline_color(&span).or(p.color);
+                    span
+                }).collect::<Vec<_>>();
+                out.push_str(&self.paragraph(&spans,if has_header && (p.font_size.is_some() || p.line_height.is_some()) {"TableCell"}else{"Normal"},None)?);
                 out.push_str("</w:tc>");
             }
             out.push_str("</w:tr>");
@@ -168,7 +182,7 @@ impl<'a> Builder<'a> {
     fn image(&mut self, path: &str, alt: &str, width: Option<f32>, caption: Option<&str>) -> Result<String, String> {
         ensure_xml(alt)?;
         let asset = read_asset(Path::new(path))?;
-        self.image_asset(asset,alt,width,caption)
+        self.image_asset(asset,alt,width.or(self.doc.theme.primitive("image").width),caption)
     }
 
     fn image_asset(&mut self, asset:RasterAsset, alt:&str, width:Option<f32>, caption:Option<&str>)->Result<String,String>{
@@ -193,7 +207,7 @@ impl<'a> Builder<'a> {
 <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
 </pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#);
         if let Some(caption) = caption {
-            out.push_str(&self.paragraph(&[RichSpan { italic: true, ..RichSpan::plain(caption) }], "Normal", None)?);
+            out.push_str(&self.paragraph(&[RichSpan { italic: true, foreground:self.doc.theme.primitive("caption").color, ..RichSpan::plain(caption) }], "Normal", None)?);
         }
         Ok(out)
     }
@@ -271,7 +285,7 @@ impl<'a> Builder<'a> {
     fn block(&mut self, block: &Block) -> Result<String, String> {
         match block {
             Block::Heading { level, spans, anchor } =>
-                self.paragraph(spans, &format!("Heading{}", (*level).clamp(1,5)), anchor.as_deref()),
+                self.paragraph(spans, &format!("Heading{}", (*level).clamp(1,6)), anchor.as_deref()),
             Block::Paragraph(spans) => self.paragraph(spans, "Normal", None),
             Block::ListItem { ordered, index, spans } => {
                 let mut text = vec![RichSpan::plain(if *ordered { format!("{index}. ") } else { "• ".to_owned() })];
@@ -299,8 +313,8 @@ impl<'a> Builder<'a> {
             Block::Float(spec) if spec.image.is_some() =>
                 self.image(spec.image.as_deref().unwrap(), &spec.alt, Some(spec.width), None),
             Block::Float(_) | Block::Circle { .. } => Err("DOCX does not reproduce decorative float shapes; remove the shape or use PDF".into()),
-            Block::Place(spec) => self.paragraph(&spec.spans, "Normal", None),
-            Block::SideNote(spec) => self.paragraph(&spec.spans, "Quote", None),
+            Block::Place(spec) => self.paragraph(&paint_spans(&spec.spans,self.doc.theme.primitive("positioned").color), "Normal", None),
+            Block::SideNote(spec) => self.paragraph(&paint_spans(&spec.spans,self.doc.theme.primitive("side_note").color), "Quote", None),
             Block::Accordion(spec) => {
                 let mut result = self.paragraph(&[RichSpan::plain(&spec.title)], "Heading3", None)?;
                 result.push_str(&self.paragraph(&spec.spans, "Normal", None)?);
@@ -324,9 +338,10 @@ impl<'a> Builder<'a> {
             }
             Block::StatBlock { id } => {
                 let m = self.doc.monsters.get(id).ok_or_else(|| format!("Unknown StatBlock: {id}"))?.clone();
-                let mut out = self.paragraph(&[RichSpan::plain(m.name)], "Heading3", None)?;
+                let ink=self.doc.theme.primitive("stat_block").color;
+                let mut out = self.paragraph(&[RichSpan{foreground:ink,..RichSpan::plain(m.name)}], "Heading3", None)?;
                 for text in [m.kind, format!("AC: {} | HP: {}", m.ac, m.hp), m.stats, m.action] {
-                    out.push_str(&self.paragraph(&[RichSpan::plain(text)], "Normal", None)?);
+                    out.push_str(&self.paragraph(&[RichSpan{foreground:ink,..RichSpan::plain(text)}], "Normal", None)?);
                 }
                 Ok(out)
             }
@@ -356,8 +371,13 @@ impl<'a> Builder<'a> {
                 Ok(out)
             }
             Block::PageBreak => Ok("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>".into()),
-            Block::HorizontalRule => Ok("<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:color=\"A0A0A0\"/></w:pBdr></w:pPr></w:p>".into()),
-            Block::Component { .. } | Block::NoteDefinition { .. } | Block::NotesPlaceholder { .. } | Block::PluginBlock { .. } =>
+            Block::HorizontalRule => {
+                let p=self.doc.theme.primitive("horizontal_rule");
+                let size=p.border_width.map(|v|(v*8.0).round() as u32).unwrap_or(6);
+                let val=if size==0{"nil"}else{"single"};
+                Ok(format!("<w:p><w:pPr><w:pBdr><w:bottom w:val=\"{val}\" w:sz=\"{size}\" w:color=\"{}\"/></w:pBdr></w:pPr></w:p>",color(p.border_color.unwrap_or([160,160,160]))))
+            }
+            Block::Component { .. } | Block::Callout(_) | Block::NoteDefinition { .. } | Block::NotesPlaceholder { .. } | Block::PluginBlock { .. } =>
                 Err("Unexpanded or unsupported block in DOCX".into()),
         }
     }
@@ -377,20 +397,58 @@ impl<'a> Builder<'a> {
     }
 }
 
+
+fn paint_spans(spans:&[RichSpan],ink:Option<[u8;3]>)->Vec<RichSpan>{
+    spans.iter().map(|s|RichSpan{foreground:s.foreground.or(ink),..s.clone()}).collect()
+}
+
 fn styles(doc: &LoadedDoc) -> Result<String, String> {
-    let font = doc.theme.font_family.as_deref().unwrap_or("Arial");
+    let font=doc.theme.font_family.as_deref().unwrap_or("Arial");
     ensure_xml(font)?;
-    let font = esc_xml(font);
-    let lang = esc_xml(doc.publication.language(crate::parser::document_is_rtl(doc)));
-    let size = (doc.theme.font_size * 2.0).round() as u32;
-    let mut out = format!(r#"{XML}<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:cs="{font}" w:eastAsia="{font}"/><w:color w:val="{}"/><w:sz w:val="{size}"/><w:szCs w:val="{size}"/><w:lang w:val="{lang}" w:bidi="{lang}" w:eastAsia="{lang}"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="{}" w:lineRule="atLeast"/></w:pPr></w:pPrDefault></w:docDefaults>
-<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#, color(doc.theme.text_color), twip(doc.theme.line_height));
-    let accent = color(doc.theme.accent_color);
-    for level in 1..=5 {
-        let font_size = size + [22,14,8,4,1][level-1];
-        write!(out, r#"<w:style w:type="paragraph" w:styleId="Heading{level}"><w:name w:val="heading {level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="200" w:after="100"/><w:outlineLvl w:val="{}"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{accent}"/><w:sz w:val="{font_size}"/><w:szCs w:val="{font_size}"/></w:rPr></w:style>"#, level-1).unwrap();
+    let font=esc_xml(font);
+    let lang=esc_xml(doc.publication.language(crate::parser::document_is_rtl(doc)));
+    let theme=&doc.theme;
+    let size=(theme.font_size*2.0).round() as u32;
+    let mut out=format!(r#"{XML}<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:cs="{font}" w:eastAsia="{font}"/><w:color w:val="{}"/><w:sz w:val="{size}"/><w:szCs w:val="{size}"/><w:lang w:val="{lang}" w:bidi="{lang}" w:eastAsia="{lang}"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="{}" w:lineRule="atLeast"/></w:pPr></w:pPrDefault></w:docDefaults>"#,color(theme.text_color),twip(theme.line_height));
+    let props=|p:crate::primitives::StyleOverride,default_size:Option<f32>,default_color:Option<[u8;3]>|{
+        let mut r=String::new();
+        if let Some(v)=p.font_size.or(default_size){let v=(v*2.0).round() as u32;write!(r,"<w:sz w:val=\"{v}\"/><w:szCs w:val=\"{v}\"/>").unwrap();}
+        if let Some(v)=p.color.or(default_color){write!(r,"<w:color w:val=\"{}\"/>",color(v)).unwrap();}
+        r
+    };
+    let spacing=|p:crate::primitives::StyleOverride,before:Option<u32>,after:Option<u32>|{
+        let mut s=String::new();
+        if let Some(v)=before{write!(s," w:before=\"{v}\"").unwrap();}
+        if let Some(v)=p.space_after.map(twip).or(after){write!(s," w:after=\"{v}\"").unwrap();}
+        if let Some(v)=p.line_height {write!(s," w:line=\"{}\" w:lineRule=\"atLeast\"",twip(v)).unwrap();}
+        if s.is_empty(){s}else{format!("<w:spacing{s}/>")}
+    };
+    let normal=theme.primitive("paragraph");
+    write!(out,r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr>{}</w:pPr><w:rPr>{}</w:rPr></w:style>"#,spacing(normal,None,None),props(normal,None,None)).unwrap();
+    for level in 1..=6 {
+        let defaults=crate::primitives::heading_defaults(level);
+        let p=theme.primitive(crate::primitives::heading_id(level));
+        let r=props(p,Some(theme.font_size+defaults.size_delta),Some(theme.accent_color));
+        write!(out,r#"<w:style w:type="paragraph" w:styleId="Heading{level}"><w:name w:val="heading {level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/>{}<w:outlineLvl w:val="{}"/></w:pPr><w:rPr><w:b/><w:bCs/>{r}</w:rPr></w:style>"#,spacing(p,Some(200),Some(100)),level-1).unwrap();
     }
-    out.push_str(r#"<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="240" w:right="240"/></w:pPr><w:rPr><w:i/><w:iCs/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/></w:rPr></w:style></w:styles>"#);
+    let list=theme.primitive("list");
+    let list_pad=list.padding.map(|v|format!("<w:ind w:start=\"{}\"/>",twip(v))).unwrap_or_default();
+    write!(out,r#"<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr>{}{list_pad}</w:pPr><w:rPr>{}</w:rPr></w:style>"#,spacing(list,None,None),props(list,None,None)).unwrap();
+    let quote=theme.primitive("quotation");
+    let mut border=String::new();
+    if quote.border_color.is_some()||quote.border_width.is_some(){
+        let size=(quote.border_width.unwrap_or(2.0)*8.0).round() as u32;
+        let val=if size==0{"nil"}else{"single"};
+        write!(border,"<w:pBdr><w:left w:val=\"{val}\" w:sz=\"{size}\" w:color=\"{}\"/></w:pBdr>",color(quote.border_color.unwrap_or(theme.accent_color))).unwrap();
+    }
+    let pad=twip(quote.padding.unwrap_or(12.0));
+    write!(out,r#"<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr>{border}{}<w:ind w:left="{pad}" w:right="{pad}"/></w:pPr><w:rPr><w:i/><w:iCs/>{}</w:rPr></w:style>"#,spacing(quote,None,None),props(quote,None,None)).unwrap();
+    let code=theme.primitive("code_block");
+    let shading=code.background.map(|c|format!("<w:shd w:val=\"clear\" w:fill=\"{}\"/>",color(c))).unwrap_or_default();
+    let indent=code.padding.map(|v|format!("<w:ind w:left=\"{}\" w:right=\"{}\"/>",twip(v),twip(v))).unwrap_or_default();
+    write!(out,r#"<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr>{shading}{}{indent}</w:pPr><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>{}</w:rPr></w:style>"#,spacing(code,None,Some(0)),props(code,None,None)).unwrap();
+    let table=theme.primitive("table");
+    write!(out,r#"<w:style w:type="paragraph" w:styleId="TableCell"><w:name w:val="Table Cell"/><w:basedOn w:val="Normal"/><w:pPr>{}</w:pPr><w:rPr>{}</w:rPr></w:style></w:styles>"#,spacing(table,None,None),props(table,None,None)).unwrap();
     Ok(out)
 }
 

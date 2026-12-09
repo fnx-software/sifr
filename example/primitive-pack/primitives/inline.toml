@@ -1,0 +1,5 @@
+[primitives.bold]
+color = [150, 36, 62]
+
+[primitives.italic]
+color = [30, 105, 75]

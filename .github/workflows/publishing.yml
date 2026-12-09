@@ -65,3 +65,6 @@ jobs:
 
       - name: Verify advanced component vector and SVG publication
         run: python3 scripts/verify_advanced_components.py target/release/sifr publishing
+
+      - name: Verify native primitive overrides
+        run: python3 scripts/verify_primitives.py target/release/sifr publishing

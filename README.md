@@ -567,3 +567,7 @@ Create a local project with `sifr new my-characters --template-dir example/compo
 ### Advanced programmable components (API v2 development)
 
 Use named object styles, nested components, atomic containers and validated vector/SVG geometry. Try `sifr new advanced-cards --template-dir example/advanced-component-pack`, then `sifr preview advanced-cards/main.sifr -f pdf --allow-scripts`. See [advanced component design](docs/advanced-components.md) for the bounded contract and format fallbacks.
+
+### Native primitive overrides (pre-Studio)
+
+Inspect the built-in catalog with `sifr primitives`. Override individual heading, paragraph, inline, quotation, table, callout and other styles from a template data pack or the user theme. Try `sifr new primitive-demo --template-dir example/primitive-pack`; see [primitive components](docs/primitives.md).

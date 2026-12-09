@@ -1,0 +1,19 @@
+//! Specialized paged layout implementations; shared pagination and shaping stay in flow/blocks.
+mod heading;
+mod circle;
+mod float;
+mod stat_block;
+mod image;
+mod paragraph;
+mod list;
+mod horizontal_rule;
+mod quotation;
+mod code_block;
+mod table;
+mod positioned;
+mod side_note;
+mod accordion;
+mod tabs;
+mod bar_chart;
+mod grid;
+mod toc;

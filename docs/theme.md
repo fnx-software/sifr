@@ -42,3 +42,7 @@ Page size: a4, a5, b5, letter. Distances are points, colors are RGB triplets. Di
 
 
 See [effects](effects.md) for optional `[effects.text_shadow]` and `[effects.box_shadow]` tables. Effects are paint-only; no layout space is reserved and shadows clip at trim in paged output.
+
+## Native primitive styles
+
+Use `[primitives.heading1]`, `[primitives.paragraph]`, `[primitives.bold]`, `[primitives.table]` and other typed property tables. Templates can split patches across `@data` files; user theme properties take precedence over explicitly registered native plugin and template properties. See [primitive components](primitives.md) for the complete contract and examples.

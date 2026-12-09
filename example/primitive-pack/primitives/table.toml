@@ -1,0 +1,8 @@
+[primitives.table]
+font_size = 11
+line_height = 18
+color = [30, 40, 50]
+background = [214, 230, 238]
+border_color = [21, 70, 110]
+border_width = 1.5
+padding = 7

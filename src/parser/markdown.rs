@@ -230,7 +230,7 @@ pub fn parse_inline_spans(input: &str) -> Vec<RichSpan> {
 
 pub fn parse_heading(line: &str) -> Option<(u8, &str)> {
     let hashes = line.bytes().take_while(|&b| b == b'#').count();
-    if (1..=5).contains(&hashes) && line.as_bytes().get(hashes) == Some(&b' ') {
+    if (1..=6).contains(&hashes) && line.as_bytes().get(hashes) == Some(&b' ') {
         Some((hashes as u8, line[hashes + 1..].trim()))
     } else {
         None

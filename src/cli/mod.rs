@@ -22,6 +22,8 @@ pub struct Cli {
 pub enum Commands {
     /// List built-in starter templates and their advertised formats.
     Templates,
+    /// Inspect primitive IDs, supported properties and output formats without scripts.
+    Primitives,
     /// Inspect component metadata from a local TOML file without executing scripts.
     Components { data_file: PathBuf },
     /// Create a project in a new directory from a built-in or local template.
@@ -212,7 +214,7 @@ pub fn run() {
     let cli = Cli::parse();
     let format = match &cli.command {
         Commands::Compile { format, .. } | Commands::Watch { format, .. } | Commands::Check { format, .. } => *format,
-        Commands::Preview { .. } | Commands::Templates | Commands::Components { .. } | Commands::New { .. } => OutputFormat::Html,
+        Commands::Preview { .. } | Commands::Templates | Commands::Primitives | Commands::Components { .. } | Commands::New { .. } => OutputFormat::Html,
     };
     let mut font_system = matches!(format, OutputFormat::Pdf | OutputFormat::Png).then(|| {
         let mut fonts = FontSystem::new();
@@ -234,6 +236,14 @@ pub fn run() {
                         template.title, template.description);
                 },
                 Err(error) => { eprintln!("Templates: {error}"); std::process::exit(1); }
+            }
+        }
+        Commands::Primitives => {
+            #[derive(serde::Serialize)]
+            struct Catalog { primitives: &'static [crate::primitives::Definition] }
+            match toml::to_string_pretty(&Catalog { primitives: crate::primitives::CATALOG }) {
+                Ok(catalog)=>print!("{catalog}"),
+                Err(error)=>{eprintln!("Primitives: {error}");std::process::exit(1);}
             }
         }
         Commands::Components { data_file } => {
@@ -334,7 +344,7 @@ pub fn run() {
 fn validate_output(blocks: &[Block], format: OutputFormat) -> Result<(), String> {
     for block in blocks {
         let unsupported = match block {
-            Block::Component { .. } => Some("unexpanded components"),
+            Block::Component { .. } | Block::Callout(_) => Some("unexpanded components"),
             Block::PluginBlock { .. } => Some("custom plugins"),
             _ => None,
         };

@@ -18,7 +18,7 @@ pub(crate) fn esc_xml(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn spans_to_html(spans: &[RichSpan], anchor_paths: Option<&HashMap<String, String>>) -> String {
+fn spans_to_html(spans: &[RichSpan], anchor_paths: Option<&HashMap<String, String>>, theme:&Theme) -> String {
     let mut out = String::new();
     for sp in spans {
         let escaped = esc_xml(&sp.text);
@@ -39,7 +39,7 @@ fn spans_to_html(spans: &[RichSpan], anchor_paths: Option<&HashMap<String, Strin
             let mapped = url.strip_prefix('#').and_then(|id| anchor_paths.and_then(|paths| paths.get(id))).map(String::as_str).unwrap_or(url);
             s = format!("<a href=\"{}\">{}</a>", esc_xml(mapped), s);
         }
-        if let Some(color) = sp.foreground { s = format!("<span style=\"color:{}\">{s}</span>",rgb_hex(color)); }
+        if let Some(color) = theme.primitives.inline_color(sp) { s = format!("<span style=\"color:{}\">{s}</span>",rgb_hex(color)); }
         out.push_str(&s);
     }
     out
@@ -90,7 +90,7 @@ pub(crate) fn doc_is_rtl(doc: &LoadedDoc) -> bool {
 pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
     let font = css_string(theme.font_family.as_deref().unwrap_or("sans-serif"));
     let _ = rtl; // Direction is declared on the XHTML/HTML elements.
-    format!(
+    let mut css=format!(
         r#"body {{
     font-family: "{font}", "Amiri", "Noto Naskh Arabic", sans-serif;
     background: {bg};
@@ -105,7 +105,7 @@ pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
 .sifr-frame {{ box-sizing:border-box; clear:both; min-width:0; overflow-wrap:anywhere; break-inside:avoid; }}
 .sifr-frame > div {{ min-width:0; }}
 .sifr-vector svg {{ vertical-align:top; max-width:100%; height:auto; }}
-.sifr-frame > div > p, .sifr-frame > div > h1, .sifr-frame > div > h2, .sifr-frame > div > h3, .sifr-frame > div > h4, .sifr-frame > div > h5 {{ margin:0; border:0; padding:0; }}
+.sifr-frame > div > p, .sifr-frame > div > h1, .sifr-frame > div > h2, .sifr-frame > div > h3, .sifr-frame > div > h4, .sifr-frame > div > h5, .sifr-frame > div > h6 {{ margin:0; border:0; padding:0; }}
 .sifr-accordion {{ clear: both; background: {card}; padding: 0.8em 1em; margin-block: 1em; }}
 .sifr-accordion summary {{ cursor: pointer; font-weight: bold; }}
 .sifr-accordion summary:focus-visible {{ outline: 2px solid {acc}; outline-offset: 4px; }}
@@ -203,10 +203,55 @@ del {{
         acc = rgb_hex(theme.accent_color),
         card = rgb_hex(theme.card_bg),
         shape = rgb_hex(theme.shape_color),
-    )
+    );
+    css.push_str(&primitive_css(theme));
+    css
 }
 
-pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>, anchor_paths: Option<&HashMap<String, String>>, interactive: bool, document_rtl: bool) -> String {
+
+fn primitive_css(theme:&Theme)->String {
+    use std::fmt::Write;
+    let mut css=String::new();
+    for d in crate::primitives::CATALOG {
+        let Some(selector)=d.selector else {continue};
+        let p=theme.primitive(d.id);
+        if p==Default::default(){continue;}
+        let mut declarations=String::new();
+        if let Some(v)=p.font_size {write!(declarations,"font-size:{v}pt;").unwrap();}
+        if let Some(v)=p.line_height {write!(declarations,"line-height:{v}pt;").unwrap();}
+        if let Some(v)=p.color {write!(declarations,"color:{};",rgb_hex(v)).unwrap();if d.id=="heading1"{write!(declarations,"border-bottom-color:{};",rgb_hex(v)).unwrap();}}
+        if let Some(v)=p.space_after {write!(declarations,"margin-bottom:{v}pt;").unwrap();}
+        if let Some(v)=p.padding {if d.id=="list"{writeln!(css,"ol,ul{{padding-inline-start:{v}pt;}}").unwrap();}else if d.id!="table"{write!(declarations,"padding:{v}pt;").unwrap();}}
+        if let Some(v)=p.background {if d.id!="table"{write!(declarations,"background:{};",rgb_hex(v)).unwrap();}}
+        if let Some(v)=p.border_color {if d.id!="table"{write!(declarations,"border-color:{};",rgb_hex(v)).unwrap();}}
+        if let Some(v)=p.border_width {if d.id!="table"{let property=match d.id{"quotation"=>"border-inline-start-width","grid"=>"border-block-start-width","horizontal_rule"=>"border-top-width",_=>"border-width"};write!(declarations,"{property}:{v}pt;").unwrap();}}
+        if let Some(v)=p.width {write!(declarations,"width:{v}pt;").unwrap();}
+        if !declarations.is_empty(){
+            writeln!(css,"{selector}{{{declarations}}}").unwrap();
+            if d.id=="quotation" {
+                let mut text=String::new();
+                if let Some(v)=p.color{write!(text,"color:{};",rgb_hex(v)).unwrap();}
+                if let Some(v)=p.font_size{write!(text,"font-size:{v}pt;").unwrap();}
+                if let Some(v)=p.line_height{write!(text,"line-height:{v}pt;").unwrap();}
+                if !text.is_empty(){writeln!(css,"blockquote > p{{{text}}}").unwrap();}
+            }
+            if (d.heading.is_some()||d.id=="paragraph")&&p.space_after.is_some(){
+                writeln!(css,".sifr-frame > div > {selector}{{margin-bottom:{}pt;}}",p.space_after.unwrap()).unwrap();
+            }
+        }
+        if d.id=="table" {
+            let mut cells=String::new();
+            if let Some(v)=p.padding{write!(cells,"padding:{v}pt;").unwrap();}
+            if let Some(v)=p.border_color{write!(cells,"border-color:{};",rgb_hex(v)).unwrap();}
+            if let Some(v)=p.border_width{write!(cells,"border-width:{v}pt;").unwrap();}
+            if !cells.is_empty(){writeln!(css,"table.sifr-table th,table.sifr-table td{{{cells}}}").unwrap();}
+            if let Some(v)=p.background{writeln!(css,"table.sifr-table th{{background:{};}}",rgb_hex(v)).unwrap();}
+        }
+    }
+    css
+}
+
+pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, Monster>, forced_dir: Option<&str>, anchor_paths: Option<&HashMap<String, String>>, interactive: bool, document_rtl: bool, theme:&Theme) -> String {
     let mut body = String::new();
     let mut active_list: Option<bool> = None;
     let mut tab_group = 0usize;
@@ -226,7 +271,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                     active_list = Some(*ordered);
                 }
                 let dir_attr = if crate::parser::resolve_direction(spans, forced_dir, document_rtl) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
-                body.push_str(&format!("  <li{dir_attr}>{}</li>\n", spans_to_html(spans, anchor_paths)));
+                body.push_str(&format!("  <li{dir_attr}>{}</li>\n", spans_to_html(spans, anchor_paths, theme)));
             }
             _ => {
                 close_list(&mut active_list, &mut body);
@@ -246,16 +291,16 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         body.push_str("</ol></nav>\n");
                     }
                     Block::Heading { level, spans, anchor } => {
-                        let tag = format!("h{}", (*level).clamp(1, 5));
+                        let tag = format!("h{}", (*level).clamp(1, 6));
                         let dir_attr = if crate::parser::resolve_direction(spans, forced_dir, document_rtl) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
                         let id_attr = anchor.as_ref().map(|id| format!(" id=\"{}\"", esc_xml(id))).unwrap_or_default();
-                        body.push_str(&format!("<{tag}{dir_attr}{id_attr}>{}</{tag}>\n", spans_to_html(spans, anchor_paths)));
+                        body.push_str(&format!("<{tag}{dir_attr}{id_attr}>{}</{tag}>\n", spans_to_html(spans, anchor_paths, theme)));
                     }
                     Block::Paragraph(spans) => {
                         let dir_attr = if crate::parser::resolve_direction(spans, forced_dir, document_rtl) { " dir=\"rtl\"" } else { " dir=\"ltr\"" };
-                        body.push_str(&format!("<p{dir_attr}>{}</p>\n", spans_to_html(spans, anchor_paths)));
+                        body.push_str(&format!("<p{dir_attr}>{}</p>\n", spans_to_html(spans, anchor_paths, theme)));
                     }
-                    Block::Component { .. } => unreachable!("semantic validation rejects unexpanded components"),
+                    Block::Component { .. } | Block::Callout(_) => unreachable!("semantic validation rejects unexpanded components"),
                     Block::Float(spec) => {
                         use crate::parser::{FloatShape, FloatSide};
                         let side = if spec.side == FloatSide::Start { "inline-start" } else { "inline-end" };
@@ -272,14 +317,14 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         }
                     }
                     Block::Place(spec) => {
-                        body.push_str(&format!("<aside class=\"sifr-positioned\">{}</aside>\n", spans_to_html(&spec.spans, anchor_paths)));
+                        body.push_str(&format!("<aside class=\"sifr-positioned\">{}</aside>\n", spans_to_html(&spec.spans, anchor_paths, theme)));
                     }
                     Block::SideNote(spec) => {
-                        body.push_str(&format!("<aside class=\"sifr-sidenote\">{}</aside>\n", spans_to_html(&spec.spans, anchor_paths)));
+                        body.push_str(&format!("<aside class=\"sifr-sidenote\">{}</aside>\n", spans_to_html(&spec.spans, anchor_paths, theme)));
                     }
                     Block::Accordion(spec) => {
                         let title = esc_xml(&spec.title);
-                        let body_text = spans_to_html(&spec.spans, anchor_paths);
+                        let body_text = spans_to_html(&spec.spans, anchor_paths, theme);
                         let title_dir = if crate::parser::resolve_direction(&[RichSpan::plain(&spec.title)], forced_dir, document_rtl) { "rtl" } else { "ltr" };
                         let text_dir = if crate::parser::resolve_direction(&spec.spans, forced_dir, document_rtl) { "rtl" } else { "ltr" };
                         if interactive {
@@ -307,7 +352,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         }
                         for (index, panel) in spec.panels.iter().enumerate() {
                             let label = esc_xml(&panel.title);
-                            let text = spans_to_html(&panel.spans, anchor_paths);
+                            let text = spans_to_html(&panel.spans, anchor_paths, theme);
                             let dir = if crate::parser::resolve_direction(&panel.spans, forced_dir, document_rtl) { "rtl" } else { "ltr" };
                             if interactive {
                                 let checked = if index == spec.selected { " checked" } else { "" };
@@ -354,7 +399,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                             let child_dir = if matches!(&child, Block::Paragraph(_) | Block::Heading { .. }) {
                                 style.text_direction(forced_dir)
                             } else { forced_dir };
-                            body.push_str(&blocks_to_html_body(std::slice::from_ref(&child),monsters,child_dir,anchor_paths,interactive,document_rtl));
+                            body.push_str(&blocks_to_html_body(std::slice::from_ref(&child),monsters,child_dir,anchor_paths,interactive,document_rtl,theme));
                             body.push_str("</div>");
                         }
                         body.push_str("</div>\n");
@@ -365,7 +410,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                             grid.columns, grid.gap));
                         for cell in &grid.cells {
                             let dir = if crate::parser::resolve_direction(cell, forced_dir, document_rtl) { "rtl" } else { "ltr" };
-                            body.push_str(&format!("<div class=\"sifr-grid-cell\" dir=\"{dir}\">{}</div>\n", spans_to_html(cell, anchor_paths)));
+                            body.push_str(&format!("<div class=\"sifr-grid-cell\" dir=\"{dir}\">{}</div>\n", spans_to_html(cell, anchor_paths, theme)));
                         }
                         body.push_str("</div>\n");
                     }
@@ -389,10 +434,10 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                             esc_xml(path), esc_xml(alt)));
                     }
                     Block::Image { path, alt, width, caption } => {
-                        let size = width.filter(|v| v.is_finite() && *v > 0.0)
+                        let size = width.or(theme.primitive("image").width).filter(|v| v.is_finite() && *v > 0.0)
                             .map(|v| format!(" style=\"width:{v}pt\"")).unwrap_or_default();
                         body.push_str(&format!(
-                            "<figure><img src=\"{}\" alt=\"{}\"{size} />{}</figure>\n",
+                            "<figure class=\"sifr-image\"><img src=\"{}\" alt=\"{}\"{size} />{}</figure>\n",
                             esc_xml(path),
                             esc_xml(alt),
                             caption.as_ref().map(|c| format!("<figcaption>{}</figcaption>", esc_xml(c))).unwrap_or_default()
@@ -413,17 +458,17 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         ));
                     }
                     Block::Table { headers, rows } => {
-                        body.push_str("<table>\n<thead><tr>\n");
+                        body.push_str("<table class=\"sifr-table\">\n<thead><tr>\n");
                         for h in headers {
                             let dir = if crate::parser::resolve_direction(h, forced_dir, document_rtl) { "rtl" } else { "ltr" };
-                            body.push_str(&format!("  <th dir=\"{dir}\">{}</th>\n", spans_to_html(h, anchor_paths)));
+                            body.push_str(&format!("  <th dir=\"{dir}\">{}</th>\n", spans_to_html(h, anchor_paths, theme)));
                         }
                         body.push_str("</tr></thead>\n<tbody>\n");
                         for row in rows {
                             body.push_str("<tr>\n");
                             for cell in row {
                                 let dir = if crate::parser::resolve_direction(cell, forced_dir, document_rtl) { "rtl" } else { "ltr" };
-                                body.push_str(&format!("  <td dir=\"{dir}\">{}</td>\n", spans_to_html(cell, anchor_paths)));
+                                body.push_str(&format!("  <td dir=\"{dir}\">{}</td>\n", spans_to_html(cell, anchor_paths, theme)));
                             }
                             body.push_str("</tr>\n");
                         }
@@ -434,7 +479,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         for b in inner {
                             if let Block::Paragraph(spans) = b {
                                 let dir = if crate::parser::resolve_direction(spans, forced_dir, document_rtl) { "rtl" } else { "ltr" };
-                                body.push_str(&format!("  <p dir=\"{dir}\">{}</p>\n", spans_to_html(spans, anchor_paths)));
+                                body.push_str(&format!("  <p dir=\"{dir}\">{}</p>\n", spans_to_html(spans, anchor_paths, theme)));
                             }
                         }
                         body.push_str("</blockquote>\n");
@@ -483,7 +528,7 @@ pub(crate) fn render_document(doc: &LoadedDoc) -> Result<String, String> {
                 base64::engine::general_purpose::STANDARD.encode(&asset.bytes));
         }
     }
-    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.text_direction(), None, true, rtl);
+    let body = blocks_to_html_body(&blocks, &doc.monsters, doc.theme.text_direction(), None, true, rtl,&doc.theme);
     doc.publication.validate()?;
     let lang = doc.publication.language(rtl);
     let mut metadata = String::new();
@@ -510,7 +555,7 @@ pub(crate) fn validate_semantic_blocks(blocks: &[Block], allow_images: bool) -> 
     for block in blocks {
         match block {
             Block::NoteDefinition { .. } | Block::NotesPlaceholder { .. } => return Err("Notes must be expanded by load_document before export".into()),
-            Block::Component { .. } => return Err("Component must be expanded by load_document before export".into()),
+            Block::Component { .. } | Block::Callout(_) => return Err("Component must be expanded by load_document before export".into()),
             Block::Float(spec) => spec.validate()?,
             Block::Grid(spec) => spec.validate()?,
             Block::Frame(spec) => { spec.validate(0)?; validate_semantic_blocks(&spec.children,allow_images)?; }

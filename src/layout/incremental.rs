@@ -155,6 +155,17 @@ mod tests {
     }
 
     #[test]
+    fn primitive_override_change_invalidates_reused_layout(){
+        let mut doc=document(vec![paragraph("Original layout"),Block::PageBreak,paragraph("Tail")]);
+        let mut fonts=FontSystem::new();
+        let mut cache=LayoutCache::default();
+        assert_parity(&mut cache,&doc,&mut fonts);
+        assert_eq!(assert_parity(&mut cache,&doc,&mut fonts).reused_blocks,3);
+        doc.theme.primitives=toml::from_str("[paragraph]\nfont_size=15\nline_height=24\n").unwrap();
+        assert_eq!(assert_parity(&mut cache,&doc,&mut fonts).reused_blocks,0);
+    }
+
+    #[test]
     fn styled_component_geometry_and_nested_edits_match_full_layout() {
         use crate::parser::{FrameSpec,ObjectStyle,VectorSpec,VectorPath,PathCommand};
         let vector=Block::Vector(VectorSpec{width:40.0,height:24.0,alt:"Emblem".into(),paths:vec![
