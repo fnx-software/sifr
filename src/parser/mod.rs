@@ -5,6 +5,9 @@ mod components;
 mod programs;
 pub(crate) use programs::{script_digest, ScriptDigests, MAX_SCRIPT};
 mod schema;
+mod design;
+pub use design::{ObjectStyle, ObjectAlign, FrameSpec, VectorSpec, VectorPath, PathCommand};
+pub(crate) use design::{first_direction, styled_spans};
 pub use schema::{ComponentKind, ComponentMetadata, FieldDefinition, FieldKind, Fields};
 mod publication;
 pub use publication::Publication;
@@ -79,6 +82,8 @@ struct MonsterBook {
     #[serde(default)]
     script_components: HashMap<String, programs::Definition>,
     #[serde(default)]
+    object_styles: design::Styles,
+    #[serde(default)]
     publication: Option<Publication>,
 }
 
@@ -101,6 +106,8 @@ pub enum Block {
     FullBleed { path: String, alt: String },
     Float(FloatSpec),
     Grid(GridSpec),
+    Frame(FrameSpec),
+    Vector(VectorSpec),
     Place(PlaceSpec),
     SideNote(SideNoteSpec),
     Toc { title: String, depth: u8, entries: Vec<TocEntry> },
@@ -146,6 +153,7 @@ pub(crate) fn document_is_rtl(doc: &LoadedDoc) -> bool {
     doc.blocks.iter().find_map(|block| match block {
         Block::Heading { spans, .. } | Block::Paragraph(spans) | Block::ListItem { spans, .. } => first_strong_direction(spans),
         Block::StatBlock { id } => doc.monsters.get(id).and_then(|m| first_strong_direction(&[RichSpan::plain(&m.name)])),
+        Block::Frame(_) => first_direction(block),
         _ => None,
     }).unwrap_or(false)
 }
@@ -157,6 +165,10 @@ pub fn inspect_components(data_file: &Path) -> Result<Vec<ComponentMetadata>, St
     let raw = std::fs::read_to_string(&canonical).map_err(|e| e.to_string())?;
     let book: MonsterBook = toml::from_str(&raw).map_err(|e| e.to_string())?;
     let mut catalog = std::collections::BTreeMap::new();
+    for (name, style) in &book.object_styles {
+        if !components::valid_name(name) { return Err(format!("Invalid object style name: {name}")); }
+        style.validate()?;
+    }
     for (name, definition) in book.components {
         definition.validate(&name)?;
         let metadata = definition.metadata(&name)?;
@@ -215,6 +227,7 @@ pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginR
     let mut monsters = HashMap::new();
     let mut components = HashMap::new();
     let mut scripts = HashMap::new();
+    let mut styles = design::Styles::new();
     let mut publication = None;
     let mut loaded_data = HashSet::new();
     for path in data_paths {
@@ -230,6 +243,12 @@ pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginR
             if publication.replace(metadata).is_some() {
                 return Err("Duplicate publication metadata in data files".into());
             }
+        }
+        for (name, style) in book.object_styles {
+            if !components::valid_name(&name) { return Err(format!("Invalid object style name: {name}")); }
+            style.validate().map_err(|e| format!("Object style {name}: {e}"))?;
+            if styles.insert(name.clone(), style).is_some() { return Err(format!("Duplicate object style: {name}")); }
+            if styles.len() > 256 { return Err("Document exceeds 256 object styles".into()); }
         }
         for (name, definition) in book.components {
             definition.validate(&name)?;
@@ -253,31 +272,17 @@ pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginR
     book::expand_notes(&mut blocks)?;
     // Both component kinds lower to existing document blocks before layout.
     // Never let an extension inject new source directives or renderer code.
-    let mut runtime = None;
+    let mut expander = programs::Expander::new(&components, &scripts, &styles, plugin_registry, &mut watched_files);
     let mut expanded = Vec::with_capacity(blocks.len());
-    for block in blocks {
-        match block {
-            Block::Component { name, params } => {
-                if let Some(definition) = components.get(&name) {
-                    expanded.push(definition.expand(&name, &params)?);
-                } else if let Some(program) = scripts.get(&name) {
-                    if !plugin_registry.allows_script_components() {
-                        return Err(format!("Script component {name} requires explicit --allow-scripts (trusted project only)"));
-                    }
-                    let runtime = runtime.get_or_insert_with(programs::Runtime::new);
-                    expanded.extend(runtime.expand(&name, program, &params, &mut watched_files)?);
-                } else {
-                    return Err(format!("Unknown component: {name}"));
-                }
-            }
-            other => expanded.push(other),
-        }
-    }
+    for block in blocks { expander.expand(block, &mut expanded)?; }
+    let script_digests = expander.into_digests();
     let mut blocks = expanded;
     for block in &blocks {
         match block {
             Block::Float(spec) => spec.validate()?,
             Block::Grid(spec) => spec.validate()?,
+            Block::Frame(spec) => spec.validate(0)?,
+            Block::Vector(spec) => spec.validate()?,
             Block::Place(spec) => spec.validate()?,
             Block::SideNote(spec) => spec.validate()?,
             Block::Accordion(spec) => spec.validate()?,
@@ -306,7 +311,6 @@ pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginR
         .to_string();
     
     let publication = publication.unwrap_or_default();
-    let script_digests = runtime.map(programs::Runtime::into_digests).unwrap_or_default();
     Ok((LoadedDoc {
         title: publication.title.clone().or(doc_title).unwrap_or(fallback_title),
         publication,

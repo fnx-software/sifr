@@ -478,6 +478,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             }
             Block::Float(spec) => self.place_float(spec)?,
             Block::Grid(spec) => self.grid(spec)?,
+            Block::Frame(_) | Block::Vector(_) => self.design_block(block)?,
             Block::Accordion(spec) => self.accordion(spec)?,
             Block::Tabs(spec) => self.tabs(spec)?,
             Block::BarChart(chart) => self.bar_chart(chart)?,

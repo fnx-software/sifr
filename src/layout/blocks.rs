@@ -199,7 +199,7 @@ impl PageFlow<'_, '_> {
         Ok(())
     }
 
-    fn box_lines(&mut self, spans: &[RichSpan], width: f32, style: LineStyle) -> Result<Vec<Vec<RichSpan>>, String> {
+    pub(super) fn box_lines(&mut self, spans: &[RichSpan], width: f32, style: LineStyle) -> Result<Vec<Vec<RichSpan>>, String> {
         let tokens = spans_to_tokens(spans);
         let mut lines = Vec::new();
         let mut index = 0;

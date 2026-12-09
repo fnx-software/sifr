@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use super::{Block, GridSpec, RichSpan, parse_inline_spans};
+use super::design::{FrameSpec, ObjectStyle, Styles};
 use super::schema::{self, ComponentKind, ComponentMetadata, FieldDefinition, Fields};
 
 #[derive(Deserialize)]
@@ -17,6 +18,7 @@ pub(super) struct ComponentDefinition {
     #[serde(default)]
     defaults: HashMap<String, String>,
     fields: Option<Fields>,
+    object_style: Option<String>,
     title: Option<String>,
     description: Option<String>,
     version: Option<String>,
@@ -78,6 +80,7 @@ impl ComponentDefinition {
             return Err(format!("Invalid component definition: {name}"));
         }
         self.metadata(name)?;
+        if self.object_style.as_deref().is_some_and(|name| !valid_name(name)) { return Err("Invalid object style name".into()); }
         Ok(())
     }
 
@@ -107,7 +110,7 @@ impl ComponentDefinition {
         })
     }
 
-    pub(super) fn expand(&self, name: &str, params: &HashMap<String, String>) -> Result<Block, String> {
+    pub(super) fn expand(&self, name: &str, params: &HashMap<String, String>, styles: &Styles) -> Result<Block, String> {
         self.validate(name)?;
         let fields = self.metadata(name)?.fields;
         let values = schema::bind_fields(name, &fields, params)?;
@@ -124,7 +127,13 @@ impl ComponentDefinition {
         }
         let grid = GridSpec { columns: self.columns, gap: self.gap, cells };
         grid.validate()?;
-        Ok(Block::Grid(grid))
+        if let Some(name) = &self.object_style {
+            let style = styles.get(name).ok_or_else(|| format!("Unknown object style: {name}"))?;
+            let children = grid.cells.into_iter().map(|spans| Block::Frame(FrameSpec {
+                style: style.clone(), columns: 1, children: vec![Block::Paragraph(spans)],
+            })).collect();
+            Ok(Block::Frame(FrameSpec { style: ObjectStyle::transparent(grid.gap), columns: grid.columns, children }))
+        } else { Ok(Block::Grid(grid)) }
     }
 }
 
