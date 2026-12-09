@@ -100,7 +100,22 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
       await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Layout error"));
       assert.equal(await page.locator("#page-image").isVisible(),true);
       await page.locator("#undo").click();
-      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Unsaved draft"));
+      // CodeMirror may group adjacent typing into one history event.
+      // Recovery must be valid regardless of whether that event returns to
+      // the saved document or an earlier unsaved draft.
+      await page.waitForFunction(()=>{
+        const status=document.querySelector("#preview-state").textContent;
+        return status==="Up to date"||status.includes("Unsaved draft");
+      });
+      assert.ok(!(await editor.textContent()).includes("INVALID"));
+      assert.equal(await page.locator("#page-image").isVisible(),true);
+      // Force an unsaved edit separately so the discard test is independent
+      // of the history library's natural grouping policy.
+      if(await page.locator("#save-state").textContent()==="Saved"){
+        await editor.press("End");
+        await page.keyboard.insertText(" discard-me");
+        await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Unsaved draft"));
+      }
       await page.getByRole("button",{name:"theme.toml",exact:true}).click();
       await page.getByRole("button",{name:"Discard",exact:true}).click();
       await page.waitForFunction(()=>document.querySelector("#file-name").textContent==="theme.toml"&&document.querySelector("#preview-state").textContent==="Up to date");
@@ -120,6 +135,19 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
       await page.screenshot({path:join(screenshots,name+"-compact-light.png")});
       assert.deepEqual(errors,[]);
       assert.deepEqual(await page.evaluate(()=>window.violations),[]);
+    }catch(error){
+      await mkdir(screenshots,{recursive:true});
+      for(const page of browser.contexts().flatMap(c=>c.pages())){
+        await page.screenshot({path:join(screenshots,name+"-failure.png")}).catch(()=>{});
+        console.log("Failure UI state",await page.evaluate(()=>({
+          file:document.querySelector("#file-name")?.textContent,
+          saved:document.querySelector("#save-state")?.textContent,
+          preview:document.querySelector("#preview-state")?.textContent,
+          status:document.querySelector("#status")?.textContent,
+          violations:window.violations
+        })).catch(()=>null));
+      }
+      throw error;
     }finally{await browser.close();}
   });
 }

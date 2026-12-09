@@ -25,9 +25,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
       - name: Build local editor bundle
         run: |
-          npm --prefix studio install --ignore-scripts --no-audit --no-fund
+          npm --prefix studio ci --ignore-scripts --no-audit --no-fund
           npm --prefix studio test
           npm --prefix studio run build
           node --check studio/dist/app.js
@@ -45,15 +47,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Resolve pinned editor dependencies
-        run: npm --prefix studio install --ignore-scripts --no-audit --no-fund
-      - name: Preserve frontend lock for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: studio-package-lock
-          path: studio/package-lock.json
-      - name: Print dependency lock for initial review
-        run: node -e 'console.log("STUDIO_LOCK_BEGIN");console.log(JSON.stringify(require("./studio/package-lock.json")));console.log("STUDIO_LOCK_END")'
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - name: Install locked editor dependencies
+        run: npm --prefix studio ci --ignore-scripts --no-audit --no-fund
       - name: Test and bundle
         run: |
           npm --prefix studio test

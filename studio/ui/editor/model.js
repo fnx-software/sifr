@@ -106,7 +106,7 @@ function insideFence(before) {
 
 export function completionAt(text, position, path, registry, files = [], explicit = false) {
   const language = languageFor(path);
-  const lineStart = text.lastIndexOf("\n", position - 1) + 1;
+  const lineStart = position === 0 ? 0 : text.lastIndexOf("\n", position - 1) + 1;
   const lineEnd = text.indexOf("\n", position);
   const line = text.slice(lineStart, position);
   const suffix = text.slice(position, lineEnd < 0 ? text.length : lineEnd);

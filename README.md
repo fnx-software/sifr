@@ -574,4 +574,4 @@ Inspect the built-in catalog with `sifr primitives`. Override individual heading
 
 ### Sifr Studio — P2 development slice
 
-An initial local Tauri source workspace, native component registry and paginated editor preview are in development. Build the local UI with `npm --prefix studio install --ignore-scripts` and `npm --prefix studio run build`, then run `cargo run --manifest-path studio/src-tauri/Cargo.toml` (separate desktop dependency resolution). See [Studio instructions and limits](studio/README.md). The standalone CLI build remains unchanged.
+An initial local Tauri source workspace, native component registry and paginated editor preview are in development. Build the local UI with `npm --prefix studio ci --ignore-scripts` and `npm --prefix studio run build`, then run `cargo run --manifest-path studio/src-tauri/Cargo.toml` (separate desktop dependency resolution). See [Studio instructions and limits](studio/README.md). The standalone CLI build remains unchanged.

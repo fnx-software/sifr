@@ -53,3 +53,11 @@ test("completion uses actual metadata and skips filled or quoted fields",()=>{
   assert.deepEqual(complete("[primitives.bold]\nco","theme.toml").options.map(x=>x.label),["color"]);
   assert.equal(complete("[unrelated]\nco","theme.toml"),null);
 });
+
+
+test("completion at the start of an empty first line",()=>{
+  const c=complete("\n# Heading","main.sifr",[],true,0);
+  assert.ok(c.options.some(x=>x.label==="@pagebreak"));
+  assert.equal(c.from,0);
+  assert.equal(c.to,0);
+});

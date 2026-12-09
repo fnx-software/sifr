@@ -152,8 +152,8 @@ class SourceEditor {
   // The inspector runs while the app is in a serialized operation. Its
   // validated edit deliberately bypasses only the transient read-only facet.
   applyEdit(text) {
-    if (!this.enabled || utf8Bytes(text) > MAX_BYTES) throw new Error("Invalid editor edit");
     const insert = sourceSnapshot(text).normalized;
+    if (!this.enabled || utf8Bytes(serializeSource(this.snapshot, insert)) > MAX_BYTES) throw new Error("Invalid editor edit");
     if (insert === this.view.state.doc.toString()) return;
     this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert }, filter: false, annotations: Transaction.userEvent.of("input") });
   }

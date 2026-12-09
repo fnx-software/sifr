@@ -13,7 +13,7 @@ toolchain already used for Sifr. Linux requires the Tauri system dependencies
 (WebKitGTK 4.1, etc.). See https://v2.tauri.app/start/prerequisites/.
 
     cargo test --locked --all-targets
-    npm --prefix studio install --ignore-scripts
+    npm --prefix studio ci --ignore-scripts
     npm --prefix studio run build
     cargo run --manifest-path studio/src-tauri/Cargo.toml
 
@@ -94,3 +94,5 @@ UI. There is no network, remote plugin loading, account system or database.
 CodeMirror 6 provides selection, Unicode editing, line numbers, history, search/replace, go-to-line, wrapping and completion. Sifr and Rhai use lexical modes; TOML uses the upstream stream mode. Sifr's legacy single-asterisk bold and underscore italic remain unchanged. Native registry metadata supplies component names, fields and primitive properties; known source directives and project-local paths complete without running scripts. Completion is assistance, not a second parser. The outline lists headings/includes, TOML tables and Rhai functions in the current file. A new file resets editor history; the existing single-buffer discard/conflict policy remains. Untouched source retains exact line endings; uniform CRLF/CR is preserved during editing, mixed endings normalize to LF on edits and are identified in the footer. The source byte cap is 1 MiB. Auto/LTR/RTL direction and line wrap are explicit controls. CodeMirror's injected local styles use the nonce from Tauri's CSP-injected style element; no relaxed CSP or generic IPC permissions.
 
 Build once before cargo run; rebuild the UI when frontend source changes. Node tests: npm --prefix studio test. Browser tests: install Playwright Chromium and WebKit, then npm --prefix studio run test:browser. Browser tests use a strict-CSP local server and mock IPC; they are not a substitute for native macOS testing. Tauri and all Rust rendering remain independent of Node in the CLI crate.
+
+The frontend package-lock.json is committed, including macOS/Linux/Windows optional esbuild binaries. Use npm ci, not npm install, for routine builds. Undo follows CodeMirror's ordinary grouped-edit semantics; the error-recovery test accepts either a valid saved source or a valid earlier draft, never a stale error or an invalid buffer.

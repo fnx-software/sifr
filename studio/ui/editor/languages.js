@@ -24,7 +24,7 @@ const sifr = StreamLanguage.define({
     if (leading && stream.match(/(?:>|\d+\.|-)(?=\s)/)) return "punctuation";
     if (stream.match(/\{#[^}\n]+\}/) || stream.match(/\\ref\{[^}\n]+\}/) || stream.match(/\[\^[^\]\n]+\]/)) return "labelName";
     if (stream.match(/!?\[[^\]\n]*\]\([^)\n]*\)/)) return "link";
-    if (stream.match(/\*\*\*[^*\n]+\*\*\*|___[^_\n]+___|_\*[^*\n]+\*_| \*_([^_\n]+)_\*/)) return "strong";
+    if (stream.match(/\*\*\*[^*\n]+\*\*\*|___[^_\n]+___|_\*[^*\n]+\*_|\*_[^_\n]+_\*/)) return "strong";
     if (stream.match(/\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\s][^*\n]*\*/)) return "strong";
     if (stream.match(/_[^_\s][^_\n]*_/)) return "emphasis";
     if (stream.match(/~~[^~\n]+~~/)) return "strikethrough";
