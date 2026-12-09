@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sifr Studio</title>
 <link rel="stylesheet" href="style.css">
+<!-- Tauri supplies the CSP style nonce; CodeMirror reuses it for local CSS. -->
+<style id="editor-style-nonce"></style>
+<script src="editor.bundle.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -26,9 +29,17 @@
   </aside>
   <section class="editor pane" aria-label="Source editor">
     <div class="pane-heading"><div><h2 id="file-name">Source</h2><span id="save-state" class="subtle">No file selected</span></div><label class="direction">Direction <select id="direction"><option value="auto">Auto</option><option value="ltr">LTR</option><option value="rtl">RTL</option></select></label></div>
-    <label for="source" class="sr-only">Edit source file</label>
-    <textarea id="source" dir="auto" placeholder="Open a project to begin editing…" spellcheck="false" disabled></textarea>
-    <div class="editor-foot"><span id="source-kind">Sifr / TOML / Rhai</span><span>⌘ / Ctrl + S · Save</span></div>
+    <div class="editor-tools" role="group" aria-label="Source editing tools">
+      <button id="undo" title="Undo (Cmd/Ctrl+Z)" disabled>Undo</button><button id="redo" title="Redo" disabled>Redo</button>
+      <button id="find" title="Find and replace (Cmd/Ctrl+F)" disabled>Find</button>
+      <button id="goto-line" title="Go to line" disabled>Go to line</button>
+      <button id="complete" title="Show suggestions (Ctrl+Space)" disabled>Suggest</button>
+      <button id="wrap" aria-pressed="true" title="Toggle line wrapping" disabled>Wrap</button>
+      <label class="outline-label">Outline <select id="outline" disabled aria-label="Jump to a document heading or section"><option value="">Jump to section…</option></select></label>
+    </div>
+    <div id="source" class="source-host" aria-label="Source editor area"></div>
+    <div class="editor-foot"><span id="source-kind">Sifr / TOML / Rhai</span><span id="cursor-position">—</span><span id="line-ending">—</span></div>
+    <p id="editor-help" class="editor-help">⌘ / Ctrl + S · Save · Ctrl + Space · Suggestions</p>
   </section>
   <section class="preview pane" aria-label="Paginated preview">
     <div class="pane-heading"><div><h2>Page preview</h2><span id="preview-state" class="subtle">No document</span></div><button id="refresh" class="quiet" disabled>Refresh</button></div>

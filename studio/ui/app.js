@@ -5,13 +5,52 @@ const invoke = (command,args={}) => {
   return window.__TAURI__.core.invoke(command,args);
 };
 const state={project:null,file:null,saved:"",registry:null,category:"primitives",selection:null,page:0,pages:0,revision:0,busy:false,rendering:false,timer:null,previewValid:false};
-const editor=$("source");
+let outlineTimer;
+const editor=window.SifrEditor.create($("source"),{
+  change:()=>{edited();scheduleOutline();},
+  position:p=>{
+    $("cursor-position").textContent="Ln "+p.line+", Col "+p.column+" · "+p.lines+" lines";
+    $("line-ending").textContent=p.ending;
+    $("line-ending").title=p.ending==="Mixed EOL"?"Mixed line endings are preserved until edited; edits normalize to LF.":p.ending;
+  },
+  save:()=>void save(),
+  error:message=>status(message,true)
+});
+function scheduleOutline(){
+  clearTimeout(outlineTimer);
+  outlineTimer=setTimeout(renderOutline,120);
+}
+function renderOutline(){
+  const outline=$("outline");
+  outline.replaceChildren(new Option("Jump to section…",""));
+  if(!state.file)return;
+  for(const item of editor.outline()){
+    const label=(item.level?"· ".repeat(item.level-1):"")+item.label.slice(0,120)+" · L"+item.line;
+    outline.add(new Option(label,String(item.offset)));
+  }
+  outline.disabled=state.busy||outline.options.length<=1;
+}
+$("outline").addEventListener("change",()=>{
+  const value=$("outline").value;
+  if(value!==""&&!state.busy)editor.jump(Number(value));
+  $("outline").value="";
+});
+for(const [id,action] of [["undo",()=>editor.undo()],["redo",()=>editor.redo()],["find",()=>editor.find()],["goto-line",()=>editor.goToLine()],["complete",()=>editor.complete()]]){
+  $(id).addEventListener("click",()=>{if(!state.busy&&state.file)action();});
+}
+$("wrap").addEventListener("click",()=>{
+  if(state.busy||!state.file)return;
+  const wrap=$("wrap").getAttribute("aria-pressed")!=="true";
+  $("wrap").setAttribute("aria-pressed",String(wrap));editor.setWrap(wrap);
+});
 const dirty=()=>Boolean(state.file && editor.value!==state.saved);
 function status(message,error=false){$("status").removeAttribute("data-preview-error");$("status").textContent=String(message);$("status").toggleAttribute("data-error",error);}
 function label(node,message,error=false){node.textContent=message;node.toggleAttribute("data-error",error);}
 function errorText(error){return error instanceof Error?error.message:String(error);}
 function controls(){
-  editor.readOnly=state.busy&&!state.rendering;
+  editor.setReadOnly(state.busy&&!state.rendering);
+  for(const id of ["undo","redo","find","goto-line","complete","wrap"])$(id).disabled=state.busy||!state.file;
+  $("outline").disabled=state.busy||$("outline").options.length<=1;
   $("save").disabled=state.busy||!dirty();
   $("open").disabled=state.busy;$("new").disabled=state.busy;
   $("reload-file").disabled=state.busy||!state.file;
@@ -46,7 +85,8 @@ function renderFiles(){
   }
 }
 function setFile(file){
-  state.file=file.path;state.saved=file.text;editor.value=file.text;editor.disabled=false;
+  state.file=file.path;state.saved=file.text;editor.reset(file.path,file.text);
+  editor.setContext(state.registry,state.project?.files??[]);renderOutline();
   $("file-name").textContent=file.path;$("file-name").title=file.path;
   $("source-kind").textContent=file.path.split(".").pop().toUpperCase();
   state.revision++;state.previewValid=false;renderFiles();renderDetail();controls();
@@ -59,8 +99,9 @@ async function switchFile(path){
 async function setProject(project){
   if(!project)return;
   clearTimeout(state.timer);
-  state.project=project;state.file=null;state.saved="";editor.value="";editor.disabled=true;
+  state.project=project;state.file=null;state.saved="";editor.reset(null,"");renderOutline();
   state.page=0;state.pages=0;state.previewValid=false;state.revision++;state.selection=null;state.registry=null;
+  editor.setContext(null,project.files);
   $("page-image").hidden=true;$("page-image").removeAttribute("src");$("preview-empty").hidden=false;
   $("page-count").textContent="— / —";$("project-label").textContent=project.name;
   $("file-name").textContent="Source";renderFiles();renderRegistry();
@@ -71,6 +112,7 @@ async function setProject(project){
 async function loadRegistry(){
   try{
     state.registry=await invoke("get_registry");
+    editor.setContext(state.registry,state.project?.files??[]);
     label($("registry-state"),state.registry.primitives.length+" native · "+state.registry.components.length+" project");
     if(state.selection&&!currentItems().some(x=>x.id===state.selection))state.selection=null;
     renderRegistry();
@@ -98,7 +140,7 @@ async function save(){
   const path=state.file,text=editor.value,expected=state.saved;
   if(await run(async()=>{
     const saved=await invoke("save_file",{path,expected,text});
-    state.saved=saved.text;status("Saved "+path);
+    state.saved=saved.text;editor.markSaved(saved.text);status("Saved "+path);
     await loadRegistry();
   }))schedulePreview(0);
 }
@@ -112,8 +154,7 @@ function edited(){
   state.revision++;state.previewValid=false;
   label($("preview-state"),"Waiting for layout…");controls();schedulePreview(350);
 }
-editor.addEventListener("input",edited);
-$("direction").addEventListener("change",()=>editor.dir=$("direction").value);
+$("direction").addEventListener("change",()=>editor.setDirection($("direction").value));
 function schedulePreview(delay=350){
   clearTimeout(state.timer);
   if(!state.project)return;
@@ -192,7 +233,7 @@ function renderDetail(){
       await run(async()=>{
         const text=await invoke("patch_style",{source:editor.value,id:d.id,property:property.value,value:removeValue?null:value.value});
         if(revision!==state.revision){status("Editor changed; apply the style again.",true);return;}
-        editor.value=text;edited();status("Style updated in the unsaved buffer.");
+        editor.applyEdit(text);status("Style updated in the unsaved buffer.");
       });
     };
     apply.addEventListener("click",()=>update(false));remove.addEventListener("click",()=>update(true));
@@ -224,8 +265,7 @@ function renderDetail(){
       await run(async()=>{
         const directive=await invoke("build_invocation",{name:d.name,values});
         if(rev!==state.revision){status("Editor changed; insert again.",true);return;}
-        editor.setRangeText("\n"+directive+"\n",editor.selectionStart,editor.selectionEnd,"end");
-        edited();editor.focus();status("Component inserted into source.");
+        editor.insert("\n"+directive+"\n");status("Component inserted into source.");
       });
     });
     panel.append(form);

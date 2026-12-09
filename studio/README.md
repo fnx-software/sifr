@@ -4,7 +4,7 @@ Status: development prototype, not a bundled or stable desktop release.
 
 The engine crate remains independent of Tauri. The separate desktop crate uses
 a local dependency on the existing sifr library and serves bundled HTML/CSS/JS.
-No npm installation, web server, remote content, or JavaScript document renderer.
+P2.1 bundles CodeMirror 6 with esbuild. Node is required at frontend build time only; there is no runtime web server, CDN, or JavaScript document renderer.
 
 ## Run from the repository root
 
@@ -13,6 +13,8 @@ toolchain already used for Sifr. Linux requires the Tauri system dependencies
 (WebKitGTK 4.1, etc.). See https://v2.tauri.app/start/prerequisites/.
 
     cargo test --locked --all-targets
+    npm --prefix studio install --ignore-scripts
+    npm --prefix studio run build
     cargo run --manifest-path studio/src-tauri/Cargo.toml
 
 The first desktop build resolves a separate Cargo.lock and downloads Tauri
@@ -60,7 +62,7 @@ There is no signed app bundle in this slice.
 ## Boundaries and known gaps
 
 The interface is English, with Unicode source and an explicit RTL/LTR/auto editor
-direction. Full UI localization, syntax highlighting, multi-file unsaved buffers,
+direction. Full UI localization, full language-server diagnostics, multi-file unsaved buffers,
 file creation/rename, a dedicated global theme/effects inspector, local template
 picker, interactive visual component builder and other export buttons are later
 work. The existing CLI still supports PDF, PNG, HTML, EPUB and DOCX and trusted
@@ -86,3 +88,9 @@ third-party projects or native extensions.
 Tauri configuration exposes dedicated native dialogs, no generic filesystem or
 shell plugin permissions in the frontend, a restricted CSP, and bundled local
 UI. There is no network, remote plugin loading, account system or database.
+
+## P2.1 source editor
+
+CodeMirror 6 provides selection, Unicode editing, line numbers, history, search/replace, go-to-line, wrapping and completion. Sifr and Rhai use lexical modes; TOML uses the upstream stream mode. Sifr's legacy single-asterisk bold and underscore italic remain unchanged. Native registry metadata supplies component names, fields and primitive properties; known source directives and project-local paths complete without running scripts. Completion is assistance, not a second parser. The outline lists headings/includes, TOML tables and Rhai functions in the current file. A new file resets editor history; the existing single-buffer discard/conflict policy remains. Untouched source retains exact line endings; uniform CRLF/CR is preserved during editing, mixed endings normalize to LF on edits and are identified in the footer. The source byte cap is 1 MiB. Auto/LTR/RTL direction and line wrap are explicit controls. CodeMirror's injected local styles use the nonce from Tauri's CSP-injected style element; no relaxed CSP or generic IPC permissions.
+
+Build once before cargo run; rebuild the UI when frontend source changes. Node tests: npm --prefix studio test. Browser tests: install Playwright Chromium and WebKit, then npm --prefix studio run test:browser. Browser tests use a strict-CSP local server and mock IPC; they are not a substitute for native macOS testing. Tauri and all Rust rendering remain independent of Node in the CLI crate.

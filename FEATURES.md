@@ -42,3 +42,5 @@ See [architecture and simplicity rules](docs/architecture.md), [effects](docs/ef
 | Native primitive architecture (pre-Studio) | Independent native definitions, separated paged block implementations, typed theme/template/native-host plugin overrides, H1–H6, callouts, catalog CLI | Development branch; exact-head verification required. No arbitrary behavioral replacement or full style/CSS parity. |
 
 | Studio / Component Registry P2 initial slice | Scoped local session, passive registry, typed source/style editing, paged PNG draft preview, new project from embedded templates, PDF/PNG export, Tauri desktop source | Development: exact-head core CI and native desktop build/visual verification required; no script execution, full theme UI or bundled release yet. |
+
+| Studio P2.1 | CodeMirror source editor, Sifr/TOML/Rhai lexical highlighting, metadata completion, outline, undo/redo, search/replace, line navigation, EOL-preserving source | Development; browser and native desktop checks required. No language server or script execution. |
