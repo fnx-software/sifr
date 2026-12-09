@@ -410,12 +410,14 @@ pub(super) struct Expander<'a> {
     nodes: usize,
     calls: usize,
     segments: usize,
+    vector_pixels: u64,
+    graphics: usize,
 }
 
 impl<'a> Expander<'a> {
     pub(super) fn new(components: &'a HashMap<String,ComponentDefinition>, scripts: &'a HashMap<String,Program>,
         styles: &'a Styles, registry: &'a PluginRegistry, watched: &'a mut Vec<PathBuf>) -> Self {
-        Self { components,scripts,styles,registry,watched,runtime:None,stack:Vec::new(),nodes:0,calls:0,segments:0 }
+        Self { components,scripts,styles,registry,watched,runtime:None,stack:Vec::new(),nodes:0,calls:0,segments:0,vector_pixels:0,graphics:0 }
     }
 
     pub(super) fn expand(&mut self, block: Block, output: &mut Vec<Block>) -> Result<(),String> {
@@ -457,8 +459,13 @@ impl<'a> Expander<'a> {
                 output.push(Block::Frame(frame));
             }
             Block::Vector(vector) => {
+                vector.validate()?;
                 self.segments+=vector.paths.iter().map(|p|p.commands.len()).sum::<usize>();
-                if self.segments>32768 { return Err("Document vector segment budget exceeded".into()); }
+                self.graphics+=1;
+                self.vector_pixels+=((vector.width*2.0).ceil() as u64)*((vector.height*2.0).ceil() as u64);
+                if self.segments>32768 || self.graphics>256 || self.vector_pixels>32_000_000 {
+                    return Err("Document vector geometry/raster budget exceeded".into());
+                }
                 output.push(Block::Vector(vector));
             }
             other=>output.push(other),

@@ -2,6 +2,7 @@ CHANGELOG.md
 FEATURES.md
 LICENSE
 README.md
+docs/advanced-components.md
 docs/architecture.md
 docs/components.md
 docs/docx.md
@@ -14,6 +15,11 @@ docs/studio.md
 docs/syntax.md
 docs/templates.md
 docs/theme.md
+example/advanced-component-pack/components.toml
+example/advanced-component-pack/components/ability.rhai
+example/advanced-component-pack/components/character.rhai
+example/advanced-component-pack/main.sifr
+example/advanced-component-pack/template.toml
 example/book-apparatus.sifr
 example/book.sifr
 example/columns.sifr

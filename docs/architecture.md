@@ -38,3 +38,5 @@ Templates are data packs, not engine plugins. The Rust `templates` module only l
 ## Programmable components
 
 A local component program is a narrow pre-layout expansion step, not a new renderer. Use the bounded Rhai interpreter with an explicitly enabled, versioned block contract. No renderer callbacks, raw markup, external modules or native dynamic libraries. Only a few existing blocks are returned. Keep declarative components as the default. The core library and future Studio share the same expansion and validation rules; native extension ABI, marketplace and arbitrary graphics remain out of scope.
+
+API v2 adds bounded host-side composition, resolved object styles, atomic frames measured with the same text shaper, and typed vector paths consumed by native PDF/PNG painting and generated SVG. Word uses an editable table plus a bounded image fallback. No raw SVG XML or arbitrary resource loading. See [advanced-components](advanced-components.md). The broader publication-style, image-fit, master-page and print-production priorities remain separate.

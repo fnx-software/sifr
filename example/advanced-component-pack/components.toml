@@ -1,0 +1,97 @@
+[object_styles.panel]
+fill = [248, 239, 218]
+border_color = [125, 41, 27]
+border_width = 1.5
+padding = 14
+gap = 8
+margin_after = 8
+align = "start"
+text_color = [68, 38, 30]
+
+[object_styles.ability]
+fill = [238, 226, 199]
+border_color = [125, 41, 27]
+border_width = 0.75
+padding = 8
+gap = 3
+align = "center"
+
+[object_styles.grid]
+padding = 0
+gap = 8
+
+[object_styles.badge]
+fill = [220, 236, 227]
+padding = 5
+align = "center"
+text_color = [35, 100, 65]
+
+[components.rank]
+columns = 1
+gap = 0
+object_style = "badge"
+cells = ["**{{label}}**"]
+
+[components.rank.fields.label]
+type = "string"
+max_length = 64
+
+[script_components.ability]
+api = 2
+file = "components/ability.rhai"
+title = "Ability Card"
+parameters = ["label", "score"]
+
+[script_components.character-card]
+api = 2
+file = "components/character.rhai"
+title = "Advanced Character Card"
+description = "Reusable framed character summary with vector seal and six ability cards"
+version = "2.0.0"
+
+[script_components.character-card.fields.name]
+type = "string"
+required = true
+max_length = 128
+
+[script_components.character-card.fields.str]
+type = "integer"
+label = "Strength"
+default = 10
+min = 1
+max = 30
+
+[script_components.character-card.fields.dex]
+type = "integer"
+label = "Dexterity"
+default = 10
+min = 1
+max = 30
+
+[script_components.character-card.fields.con]
+type = "integer"
+label = "Constitution"
+default = 10
+min = 1
+max = 30
+
+[script_components.character-card.fields.int]
+type = "integer"
+label = "Intelligence"
+default = 10
+min = 1
+max = 30
+
+[script_components.character-card.fields.wis]
+type = "integer"
+label = "Wisdom"
+default = 10
+min = 1
+max = 30
+
+[script_components.character-card.fields.cha]
+type = "integer"
+label = "Charisma"
+default = 10
+min = 1
+max = 30

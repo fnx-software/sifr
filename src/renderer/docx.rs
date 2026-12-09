@@ -242,18 +242,23 @@ impl<'a> Builder<'a> {
                             .map(|s|s.replace("<w:jc w:val=\"start\"/>",&format!("<w:jc w:val=\"{}\"/>",style.align.as_str()))),
                         Block::Heading{spans,level,..}=>self.paragraph(&crate::parser::styled_spans(spans,style),&format!("Heading{}",level),None)
                             .map(|s|s.replace("<w:jc w:val=\"start\"/>",&format!("<w:jc w:val=\"{}\"/>",style.align.as_str()))),
+                        Block::Vector(spec)=>self.image_asset(super::vector::asset(spec)?,&spec.alt,Some(spec.width),None)
+                            .map(|s|s.replace("<w:jc w:val=\"center\"/>",&format!("<w:jc w:val=\"{}\"/>",style.align.as_str()))),
                         other=>self.block(other),
                     };
                     self.column_width=original;
-                    out.push_str(&result?);
-                }
-                // Every Word table cell must end with a paragraph.
-                out.push_str("<w:p/></w:tc>");
+                    let result=result?;
+                    let ends_with_paragraph=result.ends_with("</w:p>");
+                    out.push_str(&result);
+                    if !ends_with_paragraph { out.push_str("<w:p/>"); }
+                } else { out.push_str("<w:p/>"); }
+                out.push_str("</w:tc>");
             }
             out.push_str("</w:tr>");
         }
-        out.push_str("</w:tbl><w:p/></w:tc></w:tr></w:tbl>");
-        Ok(out)
+        out.push_str("</w:tbl><w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/></w:pPr></w:p></w:tc></w:tr></w:tbl>");
+        let spacer=|points:f32|if points>0.0 { format!("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{}\" w:lineRule=\"exact\"/></w:pPr></w:p>",twip(points).max(1)) } else { String::new() };
+        Ok(format!("{}{out}{}",spacer(style.margin_before),spacer(style.margin_after)))
     }
 
     fn block(&mut self, block: &Block) -> Result<String, String> {

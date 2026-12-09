@@ -62,3 +62,6 @@ jobs:
           epubcheck example/book-apparatus.epub
           target/release/sifr compile example/tabs.sifr -f epub
           epubcheck example/tabs.epub
+
+      - name: Verify advanced component vector and SVG publication
+        run: python3 scripts/verify_advanced_components.py target/release/sifr publishing

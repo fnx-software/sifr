@@ -104,6 +104,7 @@ pub(crate) fn build_theme_css(theme: &Theme, rtl: bool) -> String {
 .sifr-grid {{ clear: both; margin-block: 1em; }}
 .sifr-frame {{ box-sizing:border-box; clear:both; min-width:0; overflow-wrap:anywhere; break-inside:avoid; }}
 .sifr-frame > div {{ min-width:0; }}
+.sifr-vector svg {{ vertical-align:top; max-width:100%; height:auto; }}
 .sifr-frame > div > p, .sifr-frame > div > h1, .sifr-frame > div > h2, .sifr-frame > div > h3, .sifr-frame > div > h4, .sifr-frame > div > h5 {{ margin:0; border:0; padding:0; }}
 .sifr-accordion {{ clear: both; background: {card}; padding: 0.8em 1em; margin-block: 1em; }}
 .sifr-accordion summary {{ cursor: pointer; font-weight: bold; }}
@@ -354,7 +355,7 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                         }
                         body.push_str("</div>\n");
                     }
-                    Block::Vector(spec) => body.push_str(&super::vector::svg(spec)),
+                    Block::Vector(spec) => { body.push_str("<div class=\"sifr-vector\">"); body.push_str(&super::vector::svg(spec)); body.push_str("</div>\n"); }
                     Block::Grid(grid) => {
                         body.push_str(&format!("<div class=\"sifr-grid\" style=\"display:grid;grid-template-columns:repeat({},minmax(0,1fr));gap:{}pt;\">\n",
                             grid.columns, grid.gap));

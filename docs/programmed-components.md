@@ -1,4 +1,4 @@
-# Programmable components (development API v1)
+# Programmable components (development API v1/v2)
 
 A component developer writes a local Rhai program and defines its parameter names in TOML. A writer calls the same `@component` directive used for declarative components. Sifr evaluates the program before layout and converts its result to existing semantic blocks; all five exporters reuse their normal paths. The legacy native Plugin trait is not a dynamic plugin SDK. No DLL, native module loader, arbitrary HTML, or second layout engine is introduced.
 
@@ -77,3 +77,7 @@ The renderer handles wrapping, pagination, font shaping, direction, and escaping
 Script execution is disabled by default, even if a project declares components. Pass `--allow-scripts` only for trusted projects. In Rust, opt in with `PluginRegistry::new().with_script_components(true)` when calling `load_document`. CLI compile/check/watch/preview accept the flag. Paths cannot be absolute, contain traversal or symlinks, or leave the declaring data directory. Rhai is embedded with external modules and timestamps disabled, no filesystem/process/network functions registered, eval disabled, operation/recursion/collection/source limits and bounded output text. These are defense-in-depth, not an OS sandbox or a guarantee against hostile inputs or interpreter vulnerabilities. Do not enable arbitrary downloaded code automatically. Studio must separately scope file access and enforce a trust decision. Use the script-free declarative components for untrusted content. The trusted-local CLI file-loading model remains unchanged.
 
 Limits: 64 KiB script, 50,000 interpreter operations per call, 16 call levels, 256 calls per document, 64 KiB text per call, 2 MiB total script output text, 2048 bytes per span. No network registry or automatic downloads. The example uses original tabletop rules sample data, not copied rulebook artwork.
+
+## API v2 — advanced component design
+
+See [Advanced components](advanced-components.md) for named object styles, bounded nested component calls, measured containers and vector/SVG output. API v1 remains supported with its original output kinds; v2 is opt-in per script declaration.

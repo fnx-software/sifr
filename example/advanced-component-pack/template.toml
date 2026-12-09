@@ -1,0 +1,7 @@
+schema = 1
+id = "advanced-character-card"
+title = "Advanced Character Card"
+description = "Bilingual API v2 styled containers, nested components and original vector artwork"
+entry = "main.sifr"
+formats = ["pdf", "png", "html", "epub", "docx"]
+files = ["main.sifr", "components.toml", "components/character.rhai", "components/ability.rhai"]

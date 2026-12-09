@@ -88,6 +88,7 @@ impl FrameSpec {
         self.style.validate()?;
         for child in &self.children {
             match child {
+                Block::Heading { level, .. } if !(1..=5).contains(level) => return Err("Invalid container heading level".into()),
                 Block::Paragraph(s) | Block::Heading { spans: s, anchor: None, .. } => {
                     if plain_text(s).trim().is_empty() || s.iter().any(|s| s.text.contains("[^") || s.text.contains(r"\ref{")) {
                         return Err("Container text must be nonempty and cannot contain page references or notes".into());
@@ -286,4 +287,36 @@ pub(super) fn parse_svg_path(source: &str) -> Result<Vec<PathCommand>, String> {
         if result.len() > MAX_SEGMENTS { return Err("SVG path exceeds 128 segments".into()); }
     }
     Ok(result)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn svg_path_grammar_is_bounded_and_normalizes_coordinates() {
+        let path=parse_svg_path("M5,10 L15 20 25 30 H35 V40 Q40 45 45 50 C50 55 60 65 70 75 Z").unwrap();
+        assert_eq!(path,[PathCommand::Move(5.0,10.0),PathCommand::Line(15.0,20.0),
+            PathCommand::Line(25.0,30.0),PathCommand::Line(35.0,30.0),PathCommand::Line(35.0,40.0),
+            PathCommand::Quad(40.0,45.0,45.0,50.0),PathCommand::Cubic(50.0,55.0,60.0,65.0,70.0,75.0),PathCommand::Close]);
+        assert!(parse_svg_path("M1e1 2.5L20.5 10Z").is_ok());
+        for source in ["<svg/>","M1 NaN","M0","M0 0 A5 5 0 0 0 5 5","M1 1 z","M0 0 L1e999 2","M1 1 Z 2"] {
+            assert!(parse_svg_path(source).is_err(),"{source}");
+        }
+        let long=format!("M1 1 {}", "L2 2 ".repeat(MAX_SEGMENTS));
+        assert!(parse_svg_path(&long).is_err());
+    }
+
+    #[test]
+    fn stroke_bounds_include_round_caps_and_joins() {
+        let mut p=VectorPath{commands:vec![PathCommand::Move(1.0,1.0),PathCommand::Line(19.0,19.0)],
+            fill:None,stroke:Some([20,30,40]),stroke_width:2.0,opacity:0.5};
+        assert!(p.validate(20.0,20.0).is_ok());
+        p.stroke_width=3.0;
+        assert!(p.validate(20.0,20.0).is_err());
+        p.stroke_width=2.0;
+        p.commands=vec![PathCommand::Move(1.0,1.0),PathCommand::Close];
+        assert!(p.validate(20.0,20.0).is_err());
+    }
 }
