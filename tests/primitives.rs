@@ -66,8 +66,14 @@ fn overrides_change_actual_paged_geometry_and_all_exporters(){
                 }
                 if text=="Heading six"{sixth=true;assert_eq!(*font_size,12.0);assert_eq!(*color,[110,73,122]);}
                 for span in spans{
-                    if span.text.contains("bold text"){bold=true;assert_eq!(span.foreground,Some([150,36,62]));}
-                    if span.text.contains("italic text"){italic=true;assert_eq!(span.foreground,Some([30,105,75]));}
+                    // The line breaker preserves styled words but may insert a
+                    // separate neutral space between adjacent styled tokens.
+                    if span.bold && span.text.split_whitespace().any(|w|w=="bold"){
+                        bold=true;assert_eq!(span.foreground,Some([150,36,62]));
+                    }
+                    if span.italic && span.text.split_whitespace().any(|w|w=="italic"){
+                        italic=true;assert_eq!(span.foreground,Some([30,105,75]));
+                    }
                 }
             }
             DrawCmd::Rect{color,..} if *color==[214,230,238]=>table=true,
@@ -75,11 +81,11 @@ fn overrides_change_actual_paged_geometry_and_all_exporters(){
             _=>{}
         }
     }
-    assert!(heading&&sixth&&bold&&italic&&table&&callout);
+    assert!(heading&&sixth&&bold&&italic&&table&&callout,"h1={heading},h6={sixth},bold={bold},italic={italic},table={table},callout={callout}");
     for format in ["pdf","png","html","epub","docx"]{export(&entry,format);}
     let html=fs::read_to_string(entry.with_extension("html")).unwrap();
     assert!(html.contains("h1{font-size:26pt;line-height:35pt;color:#15466E;"));
-    assert!(html.contains("<h6")&&html.contains("<strong>bold text</strong>"));
+    assert!(html.contains("<h6")&&html.contains("<strong>bold text</strong>")&&html.contains("<em>italic text</em>"));
     assert!(html.contains("#96243E")&&html.contains("#1E694B"));
     assert!(html.contains("table.sifr-table th{background:#D6E6EE;}"));
     let epub=entry.with_extension("epub");

@@ -9,11 +9,11 @@ impl PageFlow<'_, '_> {
         let total=14.0+thickness;
         self.ensure_room(total)?;
         let (left, right) = self.column_bounds();
-        self.commands.push(DrawCmd::Rect {
+        if thickness>0.0 {self.commands.push(DrawCmd::Rect {
             x: left, y: self.y + 6.0,
             w: right - left, h: thickness,
             color: p.border_color.unwrap_or(self.theme.accent_color),
-        });
+        });}
         self.y += total;
         Ok(())
     }

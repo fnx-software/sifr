@@ -219,7 +219,7 @@ fn primitive_css(theme:&Theme)->String {
         let mut declarations=String::new();
         if let Some(v)=p.font_size {write!(declarations,"font-size:{v}pt;").unwrap();}
         if let Some(v)=p.line_height {write!(declarations,"line-height:{v}pt;").unwrap();}
-        if let Some(v)=p.color {write!(declarations,"color:{};",rgb_hex(v)).unwrap();}
+        if let Some(v)=p.color {write!(declarations,"color:{};",rgb_hex(v)).unwrap();if d.id=="heading1"{write!(declarations,"border-bottom-color:{};",rgb_hex(v)).unwrap();}}
         if let Some(v)=p.space_after {write!(declarations,"margin-bottom:{v}pt;").unwrap();}
         if let Some(v)=p.padding {if d.id=="list"{writeln!(css,"ol,ul{{padding-inline-start:{v}pt;}}").unwrap();}else if d.id!="table"{write!(declarations,"padding:{v}pt;").unwrap();}}
         if let Some(v)=p.background {if d.id!="table"{write!(declarations,"background:{};",rgb_hex(v)).unwrap();}}
