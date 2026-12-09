@@ -121,7 +121,7 @@ fn export_epub(doc: &LoadedDoc, out_path: &Path) -> Result<(), String> {
     for (i, (title, cblocks)) in chapters.iter().enumerate() {
         let fname = format!("chapter_{}.xhtml", i + 1);
         let id = format!("ch{}", i + 1);
-        let body = blocks_to_html_body(cblocks, &doc.monsters, doc.theme.text_direction(), Some(&anchor_paths), false, rtl);
+        let body = blocks_to_html_body(cblocks, &doc.monsters, doc.theme.text_direction(), Some(&anchor_paths), false, rtl,&doc.theme);
         publication_id.add(title.as_bytes());
         publication_id.add(body.as_bytes());
         let xhtml = format!(

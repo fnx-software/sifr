@@ -123,6 +123,8 @@ pub enum Block {
     CodeBlock { lang: String, code: String },
     Table { headers: Vec<Vec<RichSpan>>, rows: Vec<Vec<Vec<RichSpan>>> },
     Blockquote(Vec<Block>),
+    /// Lowered into a styled frame after the complete primitive cascade resolves.
+    Callout(Vec<RichSpan>),
     HorizontalRule,
     PluginBlock { plugin_name: String, data: HashMap<String, String> },
 }
@@ -277,6 +279,20 @@ pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginR
     theme.primitives.overlay(plugin_registry.primitive_styles())?;
     theme.primitives.overlay(&user_primitive_styles)?;
     theme.validate()?;
+    // Callouts reuse the existing validated frame primitive.
+    for block in &mut blocks {
+        if let Block::Callout(spans)=block {
+            let p=theme.primitive("callout");
+            let width=p.border_width.unwrap_or(1.0);
+            let style=ObjectStyle { fill:Some(p.background.unwrap_or(theme.card_bg)),
+                border_color:(width>0.0).then_some(p.border_color.unwrap_or(theme.accent_color)),
+                border_width:width,padding:p.padding.unwrap_or(12.0),margin_after:p.space_after.unwrap_or(6.0),
+                text_color:p.color,..ObjectStyle::default() };
+            let frame=FrameSpec {style,columns:1,children:vec![Block::Paragraph(std::mem::take(spans))]};
+            frame.validate(0)?;
+            *block=Block::Frame(frame);
+        }
+    }
     book::expand_notes(&mut blocks)?;
     // Both component kinds lower to existing document blocks before layout.
     // Never let an extension inject new source directives or renderer code.

@@ -102,6 +102,14 @@ pub fn parse_sifr_recursive(
         if line.starts_with("@index-entry[") || line == "@endindex" {
             return Err("Index entry/end outside @index".into());
         }
+        if line.starts_with("@callout[") {
+            flush_para(&mut para_buf, blocks);
+            let text=line.strip_prefix("@callout[").and_then(|v|v.strip_suffix(']')).ok_or("Unclosed callout")?;
+            if text.trim().is_empty()||text.len()>8192{return Err("Callout requires 1–8192 bytes of inline content".into());}
+            blocks.push(Block::Callout(parse_inline_spans(text)));
+            i+=1;
+            continue;
+        }
         if line.starts_with("@component[") {
             flush_para(&mut para_buf, blocks);
             blocks.push(super::components::parse_invocation(line)?);

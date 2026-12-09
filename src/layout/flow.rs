@@ -312,7 +312,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
         &mut self, block: &Block, monsters: &HashMap<String, Monster>,
     ) -> Result<(), String> {
         match block {
-            Block::Component { .. } => return Err("Component must be expanded by load_document before layout".into()),
+            Block::Component { .. } | Block::Callout(_) => return Err("Component must be expanded by load_document before layout".into()),
             Block::FullBleed { path, .. } => {
                 if self.commands.len() != 1 || self.column != 0 || self.y != self.theme.margin {
                     return Err("Full-bleed artwork must begin an empty physical page; add @pagebreak before it".into());

@@ -12,8 +12,8 @@ pub(super) fn parse_toc(pairs: Vec<(String, String)>) -> Result<Block, String> {
             _ => return Err(format!("Unknown TOC setting: {key}")),
         }
     }
-    if title.trim().is_empty() || !(1..=5).contains(&depth) {
-        return Err("TOC requires a title and a depth between 1 and 5".into());
+    if title.trim().is_empty() || !(1..=6).contains(&depth) {
+        return Err("TOC requires a title and a depth between 1 and 6".into());
     }
     Ok(Block::Toc { title, depth, entries: Vec::new() })
 }

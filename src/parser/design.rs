@@ -97,7 +97,7 @@ impl FrameSpec {
         self.style.validate()?;
         for child in &self.children {
             match child {
-                Block::Heading { level, .. } if !(1..=5).contains(level) => return Err("Invalid container heading level".into()),
+                Block::Heading { level, .. } if !(1..=6).contains(level) => return Err("Invalid container heading level".into()),
                 Block::Paragraph(s) | Block::Heading { spans: s, anchor: None, .. } => {
                     if plain_text(s).trim().is_empty() || s.iter().any(|s| s.text.contains("[^") || s.text.contains(r"\ref{")) {
                         return Err("Container text must be nonempty and cannot contain page references or notes".into());

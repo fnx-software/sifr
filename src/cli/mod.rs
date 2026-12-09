@@ -344,7 +344,7 @@ pub fn run() {
 fn validate_output(blocks: &[Block], format: OutputFormat) -> Result<(), String> {
     for block in blocks {
         let unsupported = match block {
-            Block::Component { .. } => Some("unexpanded components"),
+            Block::Component { .. } | Block::Callout(_) => Some("unexpanded components"),
             Block::PluginBlock { .. } => Some("custom plugins"),
             _ => None,
         };

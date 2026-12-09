@@ -270,7 +270,7 @@ fn decode_blocks(values: Array, budget: &mut usize, api: u32, styles: &Styles, d
         let block = match kind.as_str() {
             "paragraph" => Block::Paragraph(spans(take(&mut object, "spans")?, budget)?),
             "heading" => {
-                let level = integer(take(&mut object, "level")?, 1, 5)? as u8;
+                let level = integer(take(&mut object, "level")?, 1, if api==2 {6}else{5})? as u8;
                 Block::Heading { level, spans: spans(take(&mut object, "spans")?, budget)?, anchor: None }
             }
             "grid" => {
