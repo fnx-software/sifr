@@ -128,17 +128,35 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
       await page.getByRole("button",{name:"Apply to editor"}).click();
       await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Unsaved draft"));
       assert.ok((await editor.textContent()).includes("font_size = 25"));
-      await mkdir(screenshots,{recursive:true});
-      await page.screenshot({path:join(screenshots,name+"-dark.png")});
+      // Complete the actual application checks before any screenshots.
+      // Playwright's WebKit screenshotter temporarily inserts an unnonced
+      // <style>body {}</style> to synchronize animations (v1.65.2).
+      // That automation-only stylesheet is correctly blocked by strict CSP.
+      // Do not weaken the policy or filter any application violation.
       await page.emulateMedia({colorScheme:"light"});
       await page.setViewportSize({width:1024,height:768});
-      await page.screenshot({path:join(screenshots,name+"-compact-light.png")});
+      await page.waitForFunction(()=>matchMedia("(prefers-color-scheme: light)").matches&&innerWidth===1024);
+      assert.equal(await editor.isVisible(),true);
+      assert.equal(await page.locator("#page-image").isVisible(),true);
+      await page.emulateMedia({colorScheme:"dark"});
+      await page.setViewportSize({width:1440,height:900});
+      await page.waitForFunction(()=>matchMedia("(prefers-color-scheme: dark)").matches&&innerWidth===1440);
+      // Allow queued style/resize work and CSP events to settle.
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,0)))));
       assert.deepEqual(errors,[]);
       assert.deepEqual(await page.evaluate(()=>window.violations),[]);
+      // Artifact collection is diagnostic, not part of the CSP gate.
+      // The application remains under the same restrictive CSP throughout.
+      await mkdir(screenshots,{recursive:true});
+      await page.screenshot({path:join(screenshots,name+"-dark.png"),caret:"initial"});
+      await page.emulateMedia({colorScheme:"light"});
+      await page.setViewportSize({width:1024,height:768});
+      await page.screenshot({path:join(screenshots,name+"-compact-light.png"),caret:"initial"});
+      assert.deepEqual(errors,[]);
     }catch(error){
       await mkdir(screenshots,{recursive:true});
       for(const page of browser.contexts().flatMap(c=>c.pages())){
-        await page.screenshot({path:join(screenshots,name+"-failure.png")}).catch(()=>{});
+        await page.screenshot({path:join(screenshots,name+"-failure.png"),caret:"initial"}).catch(()=>{});
         console.log("Failure UI state",await page.evaluate(()=>({
           file:document.querySelector("#file-name")?.textContent,
           saved:document.querySelector("#save-state")?.textContent,
