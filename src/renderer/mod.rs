@@ -15,6 +15,8 @@ pub(crate) use html::render_document as render_html_document;
 pub use epub::EpubRenderer;
 pub use docx::DocxRenderer;
 pub use png::PngRenderer;
+pub(crate) use png::render_page_png;
+pub(crate) use output::write_atomic;
 
 use std::path::Path;
 use crate::parser::LoadedDoc;

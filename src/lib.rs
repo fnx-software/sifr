@@ -7,6 +7,7 @@ pub mod templates;
 pub mod layout;
 pub mod plugin;
 pub mod primitives;
+pub mod studio;
 pub mod utils;
 
 pub use cli::{Cli, Commands, OutputFormat, PreviewFormat};

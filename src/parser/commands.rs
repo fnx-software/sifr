@@ -34,7 +34,7 @@ pub fn extract_arg(line: &str) -> String {
     }
 }
 
-pub fn parse_sifr_recursive(
+pub(super) fn parse_sifr_scoped(
     file_path: &Path,
     visited: &mut HashSet<PathBuf>,
     watched: &mut Vec<PathBuf>,
@@ -205,7 +205,7 @@ pub fn parse_sifr_recursive(
         } else if line.starts_with("@include(") {
             flush_para(&mut para_buf, blocks);
             let rel = extract_arg(line);
-            parse_sifr_recursive(&parent_dir.join(rel), visited, watched, blocks, theme_path, page_overrides, data_paths, doc_title, plugin_registry, scope)?;
+            parse_sifr_scoped(&parent_dir.join(rel), visited, watched, blocks, theme_path, page_overrides, data_paths, doc_title, plugin_registry, scope)?;
         } else if line.starts_with("@theme(") {
             flush_para(&mut para_buf, blocks);
             *theme_path = Some(parent_dir.join(extract_arg(line)));
@@ -263,7 +263,7 @@ pub fn parse_sifr_recursive(
         } else if line.starts_with("![") {
             flush_para(&mut para_buf, blocks);
             let (path, alt, width, caption) = super::markdown::parse_image_spec(line).ok_or("Invalid image syntax")?;
-            let path = scope.asset(&parent_dir.join(path))?;
+            let path = scope.asset(&parent_dir.join(path)).map_err(|e| format!("Cannot find image: {e}"))?;
             if !path.is_file() { return Err("Image must be a regular local file".into()); }
             watched.push(path.clone());
             let path = path.to_str().ok_or("Image path is not valid UTF-8")?.to_owned();
@@ -349,4 +349,18 @@ fn generate_lorem(count: usize, arabic: bool) -> String {
         out.push(bank[i % bank.len()]);
     }
     out.join("")
+}
+
+
+/// Trusted-source parser retained for CLI/library compatibility.
+#[allow(clippy::too_many_arguments)]
+pub fn parse_sifr_recursive(
+    file_path: &Path, visited: &mut HashSet<PathBuf>, watched: &mut Vec<PathBuf>,
+    blocks: &mut Vec<Block>, theme_path: &mut Option<PathBuf>,
+    page_overrides: &mut Vec<(String, String)>, data_paths: &mut Vec<PathBuf>,
+    doc_title: &mut Option<String>, plugin_registry: &PluginRegistry,
+) -> Result<(), String> {
+    parse_sifr_scoped(file_path, visited, watched, blocks, theme_path,
+        page_overrides, data_paths, doc_title, plugin_registry,
+        &mut super::scope::LoadScope::trusted())
 }

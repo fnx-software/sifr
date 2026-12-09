@@ -220,7 +220,7 @@ fn load_with_scope(entry_file: &Path, plugin_registry: &PluginRegistry, scope: &
     let mut data_paths = Vec::new();
     let mut doc_title: Option<String> = None;
     
-    parse_sifr_recursive(
+    commands::parse_sifr_scoped(
         entry_file,
         &mut visited,
         &mut watched_files,
@@ -395,7 +395,7 @@ pub(crate) fn inspect_project_components(entry: &Path, root: &Path)
     -> Result<Vec<(PathBuf, ComponentMetadata)>, String> {
     let mut scope = scope::LoadScope::project(root.to_owned());
     let mut data = Vec::new();
-    parse_sifr_recursive(entry, &mut HashSet::new(), &mut Vec::new(),
+    commands::parse_sifr_scoped(entry, &mut HashSet::new(), &mut Vec::new(),
         &mut Vec::new(), &mut None, &mut Vec::new(), &mut data, &mut None,
         &PluginRegistry::new(), &mut scope)?;
     let mut seen_files = HashSet::new();
