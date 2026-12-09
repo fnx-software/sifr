@@ -3,6 +3,7 @@ pub(crate) mod highlight;
 mod commands;
 mod components;
 mod programs;
+pub(crate) use programs::{script_digest, ScriptDigests, MAX_SCRIPT};
 mod schema;
 pub use schema::{ComponentKind, ComponentMetadata, FieldDefinition, FieldKind, Fields};
 mod publication;
@@ -172,7 +173,13 @@ pub fn inspect_components(data_file: &Path) -> Result<Vec<ComponentMetadata>, St
 }
 
 pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Result<LoadedDoc, String> {
-    // (نفس دالة load_document السابقة بدون تغيير)
+    load_document_tracked(entry_file, plugin_registry).map(|(doc, _)| doc)
+}
+
+/// Capture the actual script bytes consumed by this load, not a later filesystem
+/// observation. CLI live modes use these fingerprints to avoid lost edits.
+pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginRegistry)
+    -> Result<(LoadedDoc, ScriptDigests), String> {
     let mut visited = HashSet::new();
     let mut watched_files = Vec::new();
     let mut blocks = Vec::new();
@@ -299,14 +306,15 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
         .to_string();
     
     let publication = publication.unwrap_or_default();
-    Ok(LoadedDoc {
+    let script_digests = runtime.map(programs::Runtime::into_digests).unwrap_or_default();
+    Ok((LoadedDoc {
         title: publication.title.clone().or(doc_title).unwrap_or(fallback_title),
         publication,
         theme,
         monsters,
         blocks,
         watched_files,
-    })
+    }, script_digests))
 }
 
 fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) -> Result<(), String> {

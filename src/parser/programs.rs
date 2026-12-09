@@ -1,7 +1,8 @@
 //! Script component API v1: explicitly enabled local, bounded Rhai programs
 //! that produce existing semantic blocks. No host I/O functions, imports,
 //! arbitrary markup, native libraries, or access to the layout/renderer.
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -11,7 +12,14 @@ use super::{Block, GridSpec, RichSpan, plain_text};
 use super::components::valid_name;
 use super::schema::{self, ComponentKind, ComponentMetadata, Fields, FieldDefinition, InputValue};
 
-const MAX_SCRIPT: usize = 64 * 1024;
+pub(crate) const MAX_SCRIPT: usize = 64 * 1024;
+pub(crate) type ScriptDigests = BTreeMap<PathBuf, u64>;
+
+pub(crate) fn script_digest(bytes: &[u8]) -> u64 {
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hash);
+    hash.finish()
+}
 const MAX_CALLS: usize = 256;
 const MAX_CALL_TEXT: usize = 64 * 1024;
 const MAX_TOTAL_TEXT: usize = 2 * 1024 * 1024;
@@ -99,6 +107,7 @@ fn read_script(path: &Path) -> Result<String, String> {
 pub(super) struct Runtime {
     engine: Engine,
     scripts: HashMap<PathBuf, AST>,
+    digests: ScriptDigests,
     calls: usize,
     total_text: usize,
 }
@@ -124,8 +133,10 @@ impl Runtime {
         }
         engine.on_print(|_| {});
         engine.on_debug(|_, _, _| {});
-        Self { engine, scripts: HashMap::new(), calls: 0, total_text: 0 }
+        Self { engine, scripts: HashMap::new(), digests: ScriptDigests::new(), calls: 0, total_text: 0 }
     }
+
+    pub(super) fn into_digests(self) -> ScriptDigests { self.digests }
 
     pub(super) fn expand(&mut self, name: &str, program: &Program,
         params: &HashMap<String, String>, watched: &mut Vec<PathBuf>) -> Result<Vec<Block>, String> {
@@ -136,6 +147,7 @@ impl Runtime {
         if !self.scripts.contains_key(&path) {
             let source = read_script(&path)?;
             let ast = self.engine.compile(&source).map_err(|e| format!("Script component {name}: {e}"))?;
+            self.digests.insert(path.clone(), script_digest(source.as_bytes()));
             self.scripts.insert(path.clone(), ast);
         }
         let mut args = Map::new();

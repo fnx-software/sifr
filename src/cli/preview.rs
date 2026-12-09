@@ -6,7 +6,7 @@ use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::parser::load_document;
+use crate::parser::load_document_tracked;
 use crate::plugin::PluginRegistry;
 use crate::renderer::{render_html_document, render_pdf_document};
 use crate::layout::LayoutCache;
@@ -89,7 +89,7 @@ impl State {
             return;
         }
         let build = (|| {
-            let doc = load_document(&self.input, &PluginRegistry::new().with_script_components(self.allow_scripts))?;
+            let (doc, scripts) = load_document_tracked(&self.input, &PluginRegistry::new().with_script_components(self.allow_scripts))?;
             let content = match self.format {
                 PreviewFormat::Html => render_html_document(&doc)?.into_bytes(),
                 PreviewFormat::Pdf => {
@@ -101,15 +101,15 @@ impl State {
             if content.len() > MAX_DOCUMENT {
                 return Err("Preview exceeds the 64 MiB document limit".to_owned());
             }
-            Ok::<_, String>((doc.watched_files, content))
+            Ok::<_, String>((doc.watched_files, content, scripts))
         })();
         match build {
-            Ok((mut files, content)) => {
+            Ok((mut files, content, scripts)) => {
                 files.push(self.input.clone());
                 files.sort();
                 files.dedup();
                 self.dependencies = files.into_iter().map(|path| {
-                    let stamp = super::file_stamp(&path);
+                    let stamp = super::dependency_stamp(&path, &scripts);
                     (path, stamp)
                 }).collect();
                 if self.content.as_deref() != Some(content.as_slice()) {
