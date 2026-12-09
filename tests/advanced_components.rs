@@ -64,6 +64,21 @@ fn api_v2_nested_styles_and_vectors_export_in_every_format(){
     }
     assert!(seal);
     assert!(label_x["STR"]>label_x["DEX"]&&label_x["DEX"]>label_x["CON"],"RTL row order");
+    // The page stays RTL, but the neutral score expressions must shape LTR.
+    let mut scores = 0;
+    for page in &pages {
+        for cmd in page {
+            if let DrawCmd::RichLine { spans, rtl, .. } = cmd {
+                let text = plain_text(spans);
+                if text.contains(" (+") || text.contains(" (-") {
+                    assert!(!rtl, "Neutral score shaped RTL: {text}");
+                    scores += 1;
+                }
+                if text == "حارس المكتبة" { assert!(*rtl, "Arabic title lost direction"); }
+            }
+        }
+    }
+    assert_eq!(scores, 12);
     for format in ["pdf","png","html","epub","docx"]{check(&entry,format);}
 }
 
@@ -95,6 +110,8 @@ fn nested_components_reject_cycles_unknowns_versions_and_unsafe_vectors(){
     fs::write(&script,&original).unwrap();
     fs::write(&data,original_data.replace("opacity = 1","opacity = 2").replace("padding = 14","padding = -1")).unwrap();
     assert!(load_document(&entry,&allowed()).is_err());
+    fs::write(&data,original_data.replace("paragraph_dir = \"ltr\"", "paragraph_dir = \"vertical\"")).unwrap();
+    assert!(load_document(&entry,&allowed()).err().unwrap().contains("paragraph_dir"));
     fs::write(&data,&original_data).unwrap();
     // Indirect cycle across two scripts.
     fs::write(root.join("components/ability.rhai"),r#"[#{kind:"component",name:"character-card",args:#{name:"Cycle"}}]"#).unwrap();
@@ -133,4 +150,28 @@ object_style="badge"
     fs::write(&entry,"@data(data.toml)\n@component[badge]{name=Hero}\n").unwrap();
     let doc=load_document(&entry,&PluginRegistry::new()).unwrap();
     assert!(matches!(&doc.blocks[0],Block::Frame(f) if f.children.len()==2));
+}
+
+
+#[test]
+fn object_style_paragraph_direction_preserves_default_and_overrides_only_direct_text() {
+    use sifr::parser::{FrameSpec,ObjectStyle,RichSpan};
+    let f=Fixture::new();
+    let entry=f.0.join("main.sifr");
+    fs::write(&entry,"@page[dir=rtl,paragraph_dir=auto]\n# عربي\n").unwrap();
+    let mut doc=load_document(&entry,&allowed()).unwrap();
+    let neutral=||Block::Paragraph(vec![RichSpan::plain("18 (+4)")]);
+    let frame=|direction:Option<&str>,children:Vec<Block>|Block::Frame(FrameSpec {
+        style:ObjectStyle { paragraph_dir:direction.map(str::to_owned),..ObjectStyle::default() },
+        columns:1,children,
+    });
+    doc.blocks.push(frame(Some("ltr"),vec![neutral(),frame(None,vec![neutral()]),frame(Some("rtl"),vec![neutral()])]));
+    doc.blocks.push(frame(Some("auto"),vec![neutral()]));
+    let mut fonts=cosmic_text::FontSystem::new();
+    let pages=layout_pages(&doc,&mut fonts).unwrap();
+    let directions:Vec<_>=pages.iter().flatten().filter_map(|cmd|match cmd{
+        DrawCmd::RichLine{spans,rtl,..} if plain_text(spans)=="18 (+4)" =>Some(*rtl),
+        _=>None,
+    }).collect();
+    assert_eq!(directions,vec![false,true,true,true]);
 }

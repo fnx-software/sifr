@@ -34,3 +34,5 @@ This candidate retains the existing declarative syntax. It is not a promise of c
 - Component SDK P1 development: API v2 named object styles, bounded host-side component composition and cycles/budgets, atomic nested multi-column frames, shared vector paths with safe SVG generation and native PDF/PNG painting, editable DOCX table/image fallback. Bilingual advanced template, five-format regression and independent publishing/Word checks. No new Cargo dependencies.
 
 - API v2 follows aggregate Rhai map/array budgets with API v1 bounds unchanged; add strict inline SVG XML ingestion via the already locked roxmltree crate (no new package versions), with unsafe markup rejection and actual shared path lowering.
+
+- P1 visual QA: independent object-style paragraph direction prevents neutral numeric expressions from reversing in RTL frames without changing grid order; regressions check shared layout and actual Poppler word coordinates, EPUB paragraph direction and Word bidi properties.

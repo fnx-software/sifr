@@ -26,11 +26,13 @@ Declare a reusable named object style in any loaded @data TOML file. All style n
     opacity = 0.95
     align = "start"
     text_color = [68, 38, 30]
+    paragraph_dir = "auto"
 
 - RGB colors use three integers 0–255. Fill and border are optional. Border width 0–12pt must be positive exactly when border_color is specified.
 - Padding, gap and margins are finite 0–72pt. Opacity is 0–1 and affects box fill/stroke, not the legibility of text.
 - align is start, center or end; start/end are logical relative to text direction, not hard-coded left/right.
 - text_color supplies the default for direct text children; explicit span colors and links take precedence. A nested frame has its own style.
+- `paragraph_dir` optionally sets `ltr`, `rtl`, or `auto` for direct paragraph/heading children. Omission retains document paragraph direction; auto neutral text retains document reading order. The frame's column order and the direction of independently styled nested frames are unchanged. Set `paragraph_dir = "ltr"` on numeric ability cards to preserve `18 (+4)` and `9 (-1)` in an RTL handbook. PDF/PNG use the same shaping direction; HTML/EPUB emit per-paragraph `dir`; DOCX emits per-paragraph `w:bidi`.
 - Declarative components can add object_style = "card" to style each existing grid cell. Without this property they keep the API v1 grid behavior.
 
 ## Nested components and containers

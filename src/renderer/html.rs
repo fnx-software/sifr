@@ -350,7 +350,11 @@ pub(crate) fn blocks_to_html_body(blocks: &[Block], monsters: &HashMap<String, M
                                 other=>other.clone()
                             };
                             body.push_str("<div>");
-                            body.push_str(&blocks_to_html_body(std::slice::from_ref(&child),monsters,forced_dir,anchor_paths,interactive,document_rtl));
+                            // Override direct text only. Nested frames retain their own styles and the document's grid order.
+                            let child_dir = if matches!(&child, Block::Paragraph(_) | Block::Heading { .. }) {
+                                style.text_direction(forced_dir)
+                            } else { forced_dir };
+                            body.push_str(&blocks_to_html_body(std::slice::from_ref(&child),monsters,child_dir,anchor_paths,interactive,document_rtl));
                             body.push_str("</div>");
                         }
                         body.push_str("</div>\n");

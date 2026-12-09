@@ -13,6 +13,19 @@ SVG = "{http://www.w3.org/2000/svg}"
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
+def verify_score_order(pdf):
+    """Use physical x coordinates, not PDF stream/extraction order."""
+    bbox = subprocess.check_output(["pdftotext", "-bbox-layout", str(pdf), "-"])
+    pages = ET.fromstring(bbox)
+    lines = []
+    for line in pages.iter(NS+"line"):
+        words = sorted(line.iter(NS+"word"), key=lambda w: float(w.attrib["xMin"]))
+        lines.append("".join((w.text or "").replace("\u200e", "").replace("\u200f", "") for w in words).replace(" ", ""))
+    expected = ("18(+4)", "9(-1)", "8(-1)", "10(+0)")
+    for score in expected:
+        assert any(score in line for line in lines), f"Missing visual LTR score {score}: {lines}"
+
+
 def run(binary, mode):
     root = pathlib.Path(__file__).resolve().parents[1]
     binary = str(binary.resolve())
@@ -29,6 +42,7 @@ def run(binary, mode):
             pdf = export("pdf")
             text = subprocess.check_output(["pdftotext", "-raw", str(pdf), "-"], text=True)
             assert "Aragon" in text and "Character profile" in text and "STR" in text, text
+            verify_score_order(pdf)
             # No rasterized artwork in the PDF; all shapes are native paths.
             images = subprocess.check_output(["pdfimages", "-list", str(pdf)], text=True)
             assert len(images.strip().splitlines()) == 2, images
@@ -51,6 +65,8 @@ def run(binary, mode):
                     vectors = list(html.iter(SVG+"svg"))
                     assert len(vectors) == 1 and len(list(vectors[0].iter(SVG+"path"))) == 4
                     assert not list(html.iter(SVG+"script"))
+                    scores = [p for p in html.iter(NS+"p") if re.search(r"\d+ \([+-]\d+\)", "".join(p.itertext()))]
+                    assert len(scores) == 6 and all(p.attrib.get("dir") == "ltr" for p in scores)
             print("Advanced publishing passed: independent PDF paint/text/native vectors and EPUBCheck SVG manifest")
 
         if mode == "docx":
@@ -60,6 +76,9 @@ def run(binary, mode):
                 xml = ET.fromstring(z.read("word/document.xml"))
                 text = "".join(n.text or "" for n in xml.iter(W+"t"))
                 assert "Aragon" in text and "حارس المكتبة" in text and "Character profile" in text
+                scores = [p for p in xml.iter(W+"p") if re.fullmatch(r"\d+ \([+-]\d+\)", "".join(n.text or "" for n in p.iter(W+"t")))]
+                assert len(scores) == 12
+                assert all(p.find(f"{W}pPr/{W}bidi").get(W+"val") == "0" for p in scores)
                 assert len(list(xml.iter(W+"tbl"))) >= 8
                 assert len(list(xml.iter(W+"shd"))) >= 8
                 pictures = [name for name in z.namelist() if name.startswith("word/media/")]
@@ -73,7 +92,8 @@ def run(binary, mode):
             assert pdf.is_file() and pdf.stat().st_size > 1000
             text = subprocess.check_output(["pdftotext", "-raw", str(pdf), "-"], text=True)
             assert "Aragon" in text and "Character profile" in text and "STR" in text, text
-            print("Advanced DOCX passed: editable nested tables/text, embedded vector fallback, LibreOffice rendering")
+            verify_score_order(pdf)
+            print("Advanced DOCX passed: editable nested tables/text, embedded vector fallback, LibreOffice rendering and visual LTR scores")
 
 
 if __name__ == "__main__":

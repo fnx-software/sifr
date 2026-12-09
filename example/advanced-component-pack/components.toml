@@ -15,6 +15,7 @@ border_width = 0.75
 padding = 8
 gap = 3
 align = "center"
+paragraph_dir = "ltr"
 
 [object_styles.grid]
 padding = 0

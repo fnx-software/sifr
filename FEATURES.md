@@ -22,7 +22,7 @@ Version: **1.0.0-rc.1** (candidate, not stable). The accepted base at `74b5143` 
 | Effects | Optional soft text/card shadows in PDF/PNG/HTML, shared paint mask, no new Cargo dependencies | Verified at 2b67bed; one global shadow of each kind, no spread, inner shadow or per-object style |
 | Starter templates | Eleven embedded project starters and local manifest packs; no new runtime | Real advertised export checks passed; limited to existing engine capabilities |
 | Programmable components (development) | Opt-in local Rhai programs, shared typed input schemas and metadata, typed heading/paragraph/grid/table output, same component syntax | API v1 remains supported; no native ABI, sandbox guarantee or marketplace |
-| Advanced component design (P1 development) | API v2 named object styles, bounded nested components, atomic multi-column frames, native path geometry, restricted inline SVG XML and generated SVG | Exact-head verification pending; no arbitrary SVG file import, arbitrary layout, splitting frames, or DOCX fixed-layout parity |
+| Advanced component design (P1 development) | API v2 named object styles with independent paragraph direction, bounded nested components, atomic multi-column frames, native path geometry, restricted inline SVG XML and generated SVG | Exact-head verification pending; no arbitrary SVG file import, arbitrary layout, splitting frames, or DOCX fixed-layout parity |
 | Studio (decision only) | Rust + Tauri desktop, same Rust engine | Not built; no Flutter, second rendering engine or cloud platform |
 
 ## Priorities

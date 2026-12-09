@@ -111,9 +111,12 @@ impl<'a> Builder<'a> {
 
     fn paragraph(&mut self, spans: &[RichSpan], style: &str, anchor: Option<&str>) -> Result<String, String> {
         let rtl = resolve_direction(spans, self.doc.theme.text_direction(), self.rtl);
-        // Logical start avoids the legacy left/right mirroring behavior
-        // in Word-compatible readers when w:bidi is enabled.
-        let align = "start";
+        self.paragraph_aligned(spans, style, anchor, rtl, "start")
+    }
+
+    fn paragraph_aligned(&mut self, spans: &[RichSpan], style: &str, anchor: Option<&str>,
+        rtl: bool, align: &str) -> Result<String, String> {
+        // Logical alignment avoids left/right mirroring under w:bidi.
         let bidi = u8::from(rtl);
         let mut result = format!("<w:p><w:pPr><w:pStyle w:val=\"{style}\"/><w:bidi w:val=\"{bidi}\"/><w:jc w:val=\"{align}\"/></w:pPr>");
         let bookmark = anchor.and_then(|id| self.anchors.get(id)).cloned();
@@ -238,10 +241,14 @@ impl<'a> Builder<'a> {
                 if let Some(child)=row.get(i){
                     self.column_width=cell;
                     let result=match child {
-                        Block::Paragraph(spans)=>self.paragraph(&crate::parser::styled_spans(spans,style),"Normal",None)
-                            .map(|s|s.replace("<w:jc w:val=\"start\"/>",&format!("<w:jc w:val=\"{}\"/>",style.align.as_str()))),
-                        Block::Heading{spans,level,..}=>self.paragraph(&crate::parser::styled_spans(spans,style),&format!("Heading{}",level),None)
-                            .map(|s|s.replace("<w:jc w:val=\"start\"/>",&format!("<w:jc w:val=\"{}\"/>",style.align.as_str()))),
+                        Block::Paragraph(spans) => {
+                            let rtl = resolve_direction(spans, style.text_direction(self.doc.theme.text_direction()), self.rtl);
+                            self.paragraph_aligned(&crate::parser::styled_spans(spans,style), "Normal", None, rtl, style.align.as_str())
+                        }
+                        Block::Heading{spans,level,..} => {
+                            let rtl = resolve_direction(spans, style.text_direction(self.doc.theme.text_direction()), self.rtl);
+                            self.paragraph_aligned(&crate::parser::styled_spans(spans,style), &format!("Heading{}",level), None, rtl, style.align.as_str())
+                        }
                         Block::Vector(spec)=>self.image_asset(super::vector::asset(spec)?,&spec.alt,Some(spec.width),None)
                             .map(|s|s.replace("<w:jc w:val=\"center\"/>",&format!("<w:jc w:val=\"{}\"/>",style.align.as_str()))),
                         other=>self.block(other),

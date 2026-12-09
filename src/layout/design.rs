@@ -1,7 +1,7 @@
 //! Atomic component containers share the existing text shaper and page flow.
 //! Measure once, then paint at the selected column/page origin.
 use super::{DrawCmd, flow::{LineStyle,PageFlow}};
-use crate::parser::{Block,FrameSpec,ObjectAlign,ObjectStyle,RichSpan,VectorSpec,styled_spans};
+use crate::parser::{Block,FrameSpec,ObjectAlign,ObjectStyle,RichSpan,VectorSpec,styled_spans,resolve_direction};
 
 struct Plan {
     height: f32,
@@ -33,6 +33,7 @@ impl PageFlow<'_, '_> {
             Block::Paragraph(spans)|Block::Heading{spans,..}=>{
                 let mut spans=styled_spans(spans,parent);
                 let mut style=self.line_style(&spans);
+                style.rtl = resolve_direction(&spans, parent.text_direction(self.theme.text_direction()), self.reading_order_rtl());
                 if let Block::Heading{level,..}=block {
                     let factor=match level {1=>1.5,2=>1.35,3=>1.2,_=>1.1};
                     style.size*=factor; style.height*=factor;

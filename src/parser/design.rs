@@ -43,13 +43,15 @@ pub struct ObjectStyle {
     pub opacity: f32,
     pub align: ObjectAlign,
     pub text_color: Option<[u8; 3]>,
+    /// Direct paragraph/heading base direction, independent of frame order.
+    pub paragraph_dir: Option<String>,
 }
 
 impl Default for ObjectStyle {
     fn default() -> Self {
         Self { fill: None, border_color: None, border_width: 0.0, padding: 8.0, gap: 6.0,
             margin_before: 0.0, margin_after: 0.0, opacity: 1.0,
-            align: ObjectAlign::Start, text_color: None }
+            align: ObjectAlign::Start, text_color: None, paragraph_dir: None }
     }
 }
 
@@ -60,7 +62,14 @@ impl ObjectStyle {
             || (self.border_width > 0.0) != self.border_color.is_some() {
             return Err("Invalid object style: spacing 0–72pt, border 0–12pt with color, opacity 0–1".into());
         }
+        if self.paragraph_dir.as_deref().is_some_and(|dir| !["auto", "ltr", "rtl"].contains(&dir)) {
+            return Err("Object style paragraph_dir must be auto, ltr or rtl".into());
+        }
         Ok(())
+    }
+
+    pub(crate) fn text_direction<'a>(&'a self, document: Option<&'a str>) -> Option<&'a str> {
+        self.paragraph_dir.as_deref().or(document)
     }
 
     pub(crate) fn inset(&self) -> f32 { self.padding + self.border_width }
