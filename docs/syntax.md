@@ -56,3 +56,7 @@ References `[^id]` are supported in ordinary paragraph and list text; code is li
 
 
 `@tabs[title=...,selected=1]` / `@tab[label=...,text=...]` / `@endtabs`: 2–8 rich-text panels, one selected in HTML; all panels expanded in PDF, PNG, EPUB and DOCX.
+
+### Native callouts and Heading 6
+
+Use `###### Heading six` for a level-six heading; TOC accepts `depth=6`. `@callout[**Notice:** Text]` creates an atomic native callout frame, styled by `[primitives.callout]`. See [primitive components](primitives.md).

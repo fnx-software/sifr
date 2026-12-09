@@ -38,3 +38,5 @@ Version: **1.0.0-rc.1** (candidate, not stable). The accepted base at `74b5143` 
 | Deferred | LaTeX and slides exports, math, IDML import, extensive animation, arbitrary scripting and full SVG import |
 
 See [architecture and simplicity rules](docs/architecture.md), [effects](docs/effects.md), [Studio](docs/studio.md) and [release gates](docs/release.md). A feature is not complete until its bounds, fallback, regression tests and representative visual output are verified.
+
+| Native primitive architecture (pre-Studio) | Independent native definitions, separated paged block implementations, typed theme/template/native-host plugin overrides, H1–H6, callouts, catalog CLI | Development branch; exact-head verification required. No arbitrary behavioral replacement or full style/CSS parity. |
