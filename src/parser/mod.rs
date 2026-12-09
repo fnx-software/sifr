@@ -210,6 +210,11 @@ pub(crate) fn load_project_document(entry: &Path, root: &Path) -> Result<LoadedD
     load_with_scope(entry, &PluginRegistry::new(), &mut scope::LoadScope::project(root.to_owned())).map(|(doc,_)| doc)
 }
 
+pub(crate) fn load_project_draft(entry:&Path, root:&Path, draft_path:PathBuf, text:String) -> Result<LoadedDoc,String> {
+    let mut scope=scope::LoadScope::project(root.to_owned()).with_draft(draft_path,text);
+    load_with_scope(entry,&PluginRegistry::new(),&mut scope).map(|(doc,_)|doc)
+}
+
 fn load_with_scope(entry_file: &Path, plugin_registry: &PluginRegistry, scope: &mut scope::LoadScope)
     -> Result<(LoadedDoc, ScriptDigests), String> {
     let mut visited = HashSet::new();

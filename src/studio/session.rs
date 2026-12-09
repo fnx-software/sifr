@@ -48,6 +48,19 @@ impl StudioSession {
     /// crosses IPC; authored markup never enters the WebView.
     pub fn preview(&mut self,requested:usize)->Result<Preview,String>{
         let doc=parser::load_project_document(self.project.entry(),self.project.root())?;
+        self.paint_preview(doc,requested)
+    }
+
+    /// Preview one unsaved editor buffer; other files remain on disk.
+    /// No save, temporary source file, or script execution.
+    pub fn preview_draft(&mut self,path:&str,text:String,requested:usize)->Result<Preview,String>{
+        if text.len()>parser::scope::MAX_TEXT {return Err("Draft exceeds 1 MiB".into());}
+        let path=self.project.editable_path(path)?;
+        let doc=parser::load_project_draft(self.project.entry(),self.project.root(),path,text)?;
+        self.paint_preview(doc,requested)
+    }
+
+    fn paint_preview(&mut self,doc:parser::LoadedDoc,requested:usize)->Result<Preview,String>{
         let (pages,reuse)=self.layout.update_bounded(&doc,&mut self.fonts,MAX_PAGES)?;
         let count=pages.len();
         if count==0{return Err("No pages generated".into());}

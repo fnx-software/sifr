@@ -50,7 +50,7 @@ impl Project {
     pub(crate) fn root(&self) -> &Path { &self.root }
     pub(crate) fn entry(&self) -> &Path { &self.entry }
 
-    fn editable_path(&self, relative: &str) -> Result<PathBuf,String> {
+    pub(super) fn editable_path(&self, relative: &str) -> Result<PathBuf,String> {
         let path=Path::new(relative);
         if relative.is_empty() || relative.len()>1024 || relative.contains('\\') ||
             relative.split('/').any(|part|part.is_empty() || part.starts_with('.')) ||
