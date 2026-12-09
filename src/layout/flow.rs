@@ -42,6 +42,7 @@ pub(super) struct PageFlow<'a, 'f> {
     title: &'a str,
     column: u8,
     column_rtl: bool,
+    pub(super) page_limit: usize,
     pub(super) note_bottom: [f32; 2],
 }
 
@@ -54,7 +55,7 @@ impl<'a, 'f> PageFlow<'a, 'f> {
             commands: Vec::new(), y: theme.margin, obstacles: Vec::new(),
             anchor_pages: HashMap::new(), title: "", column: 0,
             column_rtl: theme.dir.as_deref().is_some_and(|d| d.eq_ignore_ascii_case("rtl")),
-            note_bottom: [theme.margin; 2],
+            note_bottom: [theme.margin; 2], page_limit: usize::MAX,
         };
         flow.background();
         flow
@@ -153,6 +154,9 @@ impl<'a, 'f> PageFlow<'a, 'f> {
     // Finalize exactly once per page. Checkpoints are taken before finalization,
     // so restoring a partial page never restores its decoration a second time.
     fn finish_page(&mut self) -> Result<(), String> {
+        if self.pages.len() >= self.page_limit {
+            return Err(format!("Document exceeds {} pages", self.page_limit));
+        }
         let number = (if self.theme.page_numbers { u64::from(self.theme.page_number_start) } else { 1 })
             + self.pages.len() as u64;
         if let Some(template) = self.theme.page_header.as_deref() {
@@ -410,9 +414,14 @@ impl<'a, 'f> PageFlow<'a, 'f> {
 }
 
 pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec<Vec<DrawCmd>>, String> {
+    layout_pages_bounded(doc, font_system, usize::MAX)
+}
+
+pub(super) fn layout_pages_bounded(doc: &LoadedDoc, font_system: &mut FontSystem, limit: usize) -> Result<Vec<Vec<DrawCmd>>, String> {
     doc.theme.validate()?;
     if !validate_references(&doc.blocks)? && !crate::parser::has_toc(&doc.blocks) {
         let mut flow = PageFlow::for_document(doc, font_system);
+        flow.page_limit = limit;
         for block in &doc.blocks {
             flow.push_block(block, &doc.monsters)?;
         }
@@ -427,6 +436,7 @@ pub fn layout_pages(doc: &LoadedDoc, font_system: &mut FontSystem) -> Result<Vec
     let mut known = HashMap::new();
     for _ in 0..MAX_REFERENCE_PASSES {
         let mut flow = PageFlow::for_document(doc, font_system);
+        flow.page_limit = limit;
         for block in &doc.blocks {
             match block {
                 Block::Toc { title, entries, .. } | Block::Index { title, entries } => flow.toc(title, entries, &known, initial)?,

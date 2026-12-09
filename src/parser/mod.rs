@@ -1,6 +1,7 @@
 mod markdown;
 pub(crate) mod highlight;
 mod commands;
+pub(crate) mod scope;
 mod components;
 mod programs;
 pub(crate) use programs::{script_digest, ScriptDigests, MAX_SCRIPT};
@@ -167,7 +168,11 @@ pub(crate) fn document_is_rtl(doc: &LoadedDoc) -> bool {
 pub fn inspect_components(data_file: &Path) -> Result<Vec<ComponentMetadata>, String> {
     let canonical = std::fs::canonicalize(data_file).map_err(|e| e.to_string())?;
     let raw = std::fs::read_to_string(&canonical).map_err(|e| e.to_string())?;
-    let book: MonsterBook = toml::from_str(&raw).map_err(|e| e.to_string())?;
+    inspect_components_text(&canonical, &raw)
+}
+
+fn inspect_components_text(canonical: &Path, raw: &str) -> Result<Vec<ComponentMetadata>, String> {
+    let book: MonsterBook = toml::from_str(raw).map_err(|e| e.to_string())?;
     let mut catalog = std::collections::BTreeMap::new();
     book.primitives.validate()?;
     for (name, style) in &book.object_styles {
@@ -197,6 +202,16 @@ pub fn load_document(entry_file: &Path, plugin_registry: &PluginRegistry) -> Res
 /// observation. CLI live modes use these fingerprints to avoid lost edits.
 pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginRegistry)
     -> Result<(LoadedDoc, ScriptDigests), String> {
+    load_with_scope(entry_file, plugin_registry, &mut scope::LoadScope::trusted())
+}
+
+/// Studio load: same parser and lowering, but scoped inputs and no Rhai execution.
+pub(crate) fn load_project_document(entry: &Path, root: &Path) -> Result<LoadedDoc, String> {
+    load_with_scope(entry, &PluginRegistry::new(), &mut scope::LoadScope::project(root.to_owned())).map(|(doc,_)| doc)
+}
+
+fn load_with_scope(entry_file: &Path, plugin_registry: &PluginRegistry, scope: &mut scope::LoadScope)
+    -> Result<(LoadedDoc, ScriptDigests), String> {
     let mut visited = HashSet::new();
     let mut watched_files = Vec::new();
     let mut blocks = Vec::new();
@@ -215,13 +230,12 @@ pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginR
         &mut data_paths,
         &mut doc_title,
         plugin_registry,
+        scope,
     )?;
     
     let mut theme = if let Some(tp) = theme_path {
-        let canon = std::fs::canonicalize(&tp).unwrap_or(tp);
+        let (canon, raw) = scope.text(&tp)?;
         watched_files.push(canon.clone());
-        let raw = std::fs::read_to_string(&canon)
-            .map_err(|e| format!("Failed to read theme file {}: {}", canon.display(), e))?;
         toml::from_str(&raw).map_err(|e| format!("Error in theme file {}: {}", canon.display(), e))?
     } else {
         Theme::default()
@@ -237,11 +251,9 @@ pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginR
     let mut publication = None;
     let mut loaded_data = HashSet::new();
     for path in data_paths {
-        let canonical = std::fs::canonicalize(&path)
-            .map_err(|e| format!("Cannot find data file {}: {e}", path.display()))?;
+        let canonical = scope.regular(&path)?;
         if !loaded_data.insert(canonical.clone()) { continue; }
-        let raw = std::fs::read_to_string(&canonical)
-            .map_err(|e| format!("Cannot read data file {}: {e}", canonical.display()))?;
+        let (_, raw) = scope.text(&canonical)?;
         let book: MonsterBook = toml::from_str(&raw)
             .map_err(|e| format!("Invalid data file {}: {e}", canonical.display()))?;
         theme.primitives.overlay(&book.primitives).map_err(|e|format!("{}: {e}",canonical.display()))?;
@@ -301,6 +313,7 @@ pub(crate) fn load_document_tracked(entry_file: &Path, plugin_registry: &PluginR
     for block in blocks { expander.expand(block, &mut expanded)?; }
     let script_digests = expander.into_digests();
     let mut blocks = expanded;
+    scope.check_parse(0, blocks.len())?;
     for block in &blocks {
         match block {
             Block::Float(spec) => spec.validate()?,
@@ -373,4 +386,52 @@ fn apply_page_kv(theme: &mut Theme, pairs: &[(String, String)]) -> Result<(), St
         }
     }
     Ok(())
+}
+
+
+/// Discover actual @data dependencies via the source parser, without
+/// expanding any component or reading its script. Includes use the same scope.
+pub(crate) fn inspect_project_components(entry: &Path, root: &Path)
+    -> Result<Vec<(PathBuf, ComponentMetadata)>, String> {
+    let mut scope = scope::LoadScope::project(root.to_owned());
+    let mut data = Vec::new();
+    parse_sifr_recursive(entry, &mut HashSet::new(), &mut Vec::new(),
+        &mut Vec::new(), &mut None, &mut Vec::new(), &mut data, &mut None,
+        &PluginRegistry::new(), &mut scope)?;
+    let mut seen_files = HashSet::new();
+    let mut catalog = std::collections::BTreeMap::new();
+    for path in data {
+        let canonical = scope.regular(&path)?;
+        if !seen_files.insert(canonical.clone()) { continue; }
+        let (_, raw) = scope.text(&canonical)?;
+        for meta in inspect_components_text(&canonical, &raw)? {
+            let name = meta.name.clone();
+            if catalog.insert(name.clone(), (canonical.clone(), meta)).is_some() {
+                return Err(format!("Duplicate component: {name}"));
+            }
+            if catalog.len() > 256 { return Err("Project registry exceeds 256 components".into()); }
+        }
+    }
+    Ok(catalog.into_values().collect())
+}
+
+/// Validate against the existing component schema and generate only one
+/// literal source directive. The original syntax has no quote escape.
+pub(crate) fn component_invocation(meta: &ComponentMetadata, values: &std::collections::BTreeMap<String,String>) -> Result<String,String> {
+    if !components::valid_name(&meta.name) { return Err("Invalid component name".into()); }
+    schema::validate_fields(&meta.name, &meta.fields)?;
+    let params: HashMap<_,_> = values.iter().map(|(k,v)| (k.clone(),v.clone())).collect();
+    schema::bind_fields(&meta.name, &meta.fields, &params)?;
+    let mut pairs = Vec::new();
+    for (key,value) in values {
+        if value.is_empty() || value.len() > 2048 || value.contains('"') || value.chars().any(char::is_control) {
+            return Err(format!("Field {key} cannot be represented as a literal component argument"));
+        }
+        pairs.push(format!("{key}=\"{value}\""));
+    }
+    let invocation = format!("@component[{}]{{{}}}",meta.name,pairs.join(", "));
+    match components::parse_invocation(&invocation)? {
+        Block::Component { name, params: parsed } if name == meta.name && parsed == params => Ok(invocation),
+        _ => Err("Component invocation did not round-trip".into()),
+    }
 }
