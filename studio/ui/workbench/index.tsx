@@ -6,7 +6,7 @@ interface Snapshot {
   files: readonly string[];
   tabs: readonly string[];
   active: string|null;
-  dirty: boolean;
+  dirtyPaths: readonly string[];
   busy: boolean;
 }
 interface Actions {openFile(path:string):void;closeTab(path:string):void}
@@ -58,7 +58,7 @@ function Workbench({snapshot,actions}:{snapshot:Snapshot;actions:Actions}){
     {createPortal(keys.map(panel=><button key={panel} type="button" className="activity-button" aria-label={labels[panel]} title={labels[panel]} aria-pressed={panels[panel]} onClick={()=>toggle(panel)}><PanelIcon panel={panel}/></button>),host("activity-host"))}
     {createPortal(<button type="button" className="quick-open-button" aria-label="Quick open files" onClick={()=>show("files")}>Quick open <kbd>⌘/Ctrl P</kbd></button>,host("quick-open-host"))}
     {createPortal(snapshot.tabs.length?snapshot.tabs.map(path=><div className="editor-tab" key={path} data-active={snapshot.active===path}>
-      <button type="button" className="editor-tab-label" title={path} aria-label={"Switch to "+path} aria-current={snapshot.active===path?"page":undefined} disabled={snapshot.busy} onClick={()=>actions.openFile(path)}>{path.split("/").at(-1)}{snapshot.active===path&&snapshot.dirty?<span className="tab-dirty" aria-label="Unsaved changes">●</span>:null}</button>
+      <button type="button" className="editor-tab-label" title={path} aria-label={"Switch to "+path} aria-current={snapshot.active===path?"page":undefined} disabled={snapshot.busy} onClick={()=>actions.openFile(path)}>{path.split("/").at(-1)}{snapshot.dirtyPaths.includes(path)?<span className="tab-dirty" aria-label="Unsaved changes">●</span>:null}</button>
       <button type="button" className="editor-tab-close" aria-label={"Close tab "+path} title={"Close "+path} disabled={snapshot.busy||snapshot.tabs.length===1} onClick={()=>actions.closeTab(path)}>×</button>
     </div>):<span className="empty-tab">No open files</span>,host("editor-tabs"))}
     <dialog ref={dialog} className="workbench-palette" aria-label={mode==="commands"?"Command palette":"Quick open"} onClose={()=>setMode(null)}>

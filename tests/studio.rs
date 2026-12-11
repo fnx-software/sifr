@@ -186,3 +186,26 @@ fn independent_scoped_reader_does_not_share_renderer_state(){
     assert_eq!(session.preview(0).unwrap().pages,1);
     read.join().unwrap();
 }
+
+#[test]
+fn multi_draft_preview_is_equivalent_to_saved_files_without_writing(){
+    let f=Fixture::new();
+    let entry=f.write("book/main.sifr","# Original\n@include(chapter.sifr)");
+    let chapter=f.write("book/chapter.sifr","Old chapter");
+    let mut s=StudioSession::open(&entry).unwrap();
+    let original=s.preview(0).unwrap();
+    let drafts=BTreeMap::from([
+        ("main.sifr".into(),"# Revised\n@include(chapter.sifr)".into()),
+        ("chapter.sifr".into(),"مرحبا — revised chapter".into()),
+    ]);
+    let preview=s.preview_drafts(drafts.clone(),0).unwrap();
+    assert_ne!(preview.png_base64,original.png_base64);
+    assert_eq!(fs::read_to_string(&entry).unwrap(),"# Original\n@include(chapter.sifr)");
+    assert_eq!(fs::read_to_string(&chapter).unwrap(),"Old chapter");
+    assert_eq!(s.preview(0).unwrap().png_base64,original.png_base64);
+    for (path,text) in &drafts {fs::write(f.0.join("book").join(path),text).unwrap();}
+    assert_eq!(s.preview(0).unwrap().png_base64,preview.png_base64);
+    assert!(s.preview_drafts(BTreeMap::from([("../secret.sifr".into(),"outside".into())]),0).is_err());
+    assert!(s.preview_drafts(BTreeMap::from([("main.sifr".into(),"x".repeat(600_000)),("chapter.sifr".into(),"y".repeat(600_000))]),0).unwrap_err().contains("Combined drafts"));
+    assert!(s.preview_drafts((0..17).map(|i|(format!("{i}.sifr"),String::new())).collect(),0).unwrap_err().contains("16 draft files"));
+}

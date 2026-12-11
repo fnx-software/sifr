@@ -68,3 +68,8 @@
 .palette-hint{font-size:11px}
 @media(max-width:1200px){.workspace>.sidebar{flex-basis:146px}.workspace>.inspector{flex-basis:215px}.quick-open-button kbd{display:none}}
 @media(max-width:960px){body{height:100vh;height:100dvh;min-height:0;overflow:hidden}.toolbar{position:static}.workspace{flex-wrap:nowrap}.workspace>.editor,.workspace>.preview{height:auto;min-height:0}.workspace>.sidebar{flex-basis:132px}.workspace>.inspector{flex-basis:190px;min-height:0}.registry-list{max-height:none}.inspector-detail{max-height:52%}.status-bar{position:static}}
+
+/* Modified-file markers remain visible on inactive tabs and in the explorer. */
+.files button[data-dirty=true]::after{content:"●";float:inline-end;color:var(--focus);font-size:9px;margin-inline-start:6px}
+.tab-dirty{color:var(--focus)}
+@media(max-width:1200px){.actions{flex-wrap:wrap;justify-content:flex-end}.toolbar{gap:8px}}

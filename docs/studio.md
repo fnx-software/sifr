@@ -37,3 +37,7 @@ The existing native registry remains the sole authority. Studio adds local searc
 ## P2.2.1 Workbench & Performance
 
 User approved Tauri 2 + React + TypeScript + CodeMirror 6 + Rust Core. Start with React workbench chrome; retain existing editor/controller islands. Prioritize navigation independent of rendering, bounded retained file state, no render on clean switch and cross-platform regression coverage. One unsaved draft until a separately tested multi-draft parser/session contract. Preview cancellation, binary transport, page cache, structured diagnostics, Theme Inspector and full React migration follow measured evidence.
+
+
+### P2.2.1-B Multi-buffer editing
+The editor retains each open buffer and its unsaved text. Native scoped parsing overlays a bounded map of drafts, not one selected file. Save all uses compare-before-write per file and explicitly reports partial completion; export requires all buffers clean. Dirty close/reload/project replacement require confirmation. No disk writes during preview, new permissions or scripts. Multi-draft parser parity and browser navigation/save/close regression tests accompany this slice.

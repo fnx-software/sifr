@@ -120,14 +120,10 @@ fn patch_style(source:String,id:String,property:String,value:Option<String>)->Re
 }
 
 #[tauri::command]
-async fn render_preview(worker:State<'_,Worker>,page:usize,path:Option<String>,text:Option<String>)->Result<Preview,String>{
+async fn render_preview(worker:State<'_,Worker>,page:usize,drafts:BTreeMap<String,String>)->Result<Preview,String>{
     worker.inner().clone().call(move |s|{
         let s=session(s)?;
-        match (path,text) {
-            (Some(path),Some(text))=>s.preview_draft(&path,text,page),
-            (None,None)=>s.preview(page),
-            _=>Err("Incomplete editor draft".into()),
-        }
+        if drafts.is_empty(){s.preview(page)}else{s.preview_drafts(drafts,page)}
     }).await
 }
 

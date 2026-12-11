@@ -1,5 +1,6 @@
 //! Optional project boundary for local Studio sessions. The trusted CLI
 //! retains its existing path semantics. This is not an operating-system sandbox.
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -14,20 +15,20 @@ pub(crate) struct LoadScope {
     text_bytes: usize,
     asset_bytes: u64,
     lorem_words: usize,
-    draft: Option<(PathBuf, String)>,
+    drafts: BTreeMap<PathBuf, String>,
 }
 
 impl LoadScope {
     pub(crate) fn trusted() -> Self {
-        Self { root: None, reads: 0, text_bytes: 0, asset_bytes: 0, lorem_words: 0, draft: None }
+        Self { root: None, reads: 0, text_bytes: 0, asset_bytes: 0, lorem_words: 0, drafts: BTreeMap::new() }
     }
 
     pub(crate) fn project(root: PathBuf) -> Self {
         Self { root: Some(root), ..Self::trusted() }
     }
 
-    pub(crate) fn with_draft(mut self, path: PathBuf, text: String) -> Self {
-        self.draft = Some((path, text));
+    pub(crate) fn with_drafts(mut self, drafts: BTreeMap<PathBuf, String>) -> Self {
+        self.drafts = drafts;
         self
     }
 
@@ -89,14 +90,9 @@ impl LoadScope {
         let raw = if self.bounded() {
             let remaining = MAX_TEXT.saturating_sub(self.text_bytes);
             let mut bytes = Vec::new();
-            if let Some((draft_path, draft)) = &self.draft {
-                if draft_path == &path {
-                    if draft.len() > remaining { return Err("Project text exceeds the 1 MiB load budget".into()); }
-                    bytes.extend_from_slice(draft.as_bytes());
-                } else {
-                    File::open(&path).map_err(|e| e.to_string())?.take(remaining as u64 + 1)
-                        .read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-                }
+            if let Some(draft) = self.drafts.get(&path) {
+                if draft.len() > remaining { return Err("Project text exceeds the 1 MiB load budget".into()); }
+                bytes.extend_from_slice(draft.as_bytes());
             } else {
                 File::open(&path).map_err(|e| e.to_string())?.take(remaining as u64 + 1)
                     .read_to_end(&mut bytes).map_err(|e| e.to_string())?;

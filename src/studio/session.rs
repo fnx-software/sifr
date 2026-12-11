@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap,fs,io::Write,path::Path};
 
 pub const MAX_PAGES:usize=256;
+const MAX_DRAFTS:usize=16;
 const MAX_OUTPUT:usize=64*1024*1024;
 
 #[derive(Debug,Serialize)]
@@ -53,12 +54,25 @@ impl StudioSession {
         self.paint_preview(doc,requested)
     }
 
-    /// Preview one unsaved editor buffer; other files remain on disk.
-    /// No save, temporary source file, or script execution.
+    /// Compatibility helper for a single unsaved editor buffer.
     pub fn preview_draft(&mut self,path:&str,text:String,requested:usize)->Result<Preview,String>{
-        if text.len()>parser::scope::MAX_TEXT {return Err("Draft exceeds 1 MiB".into());}
-        let path=self.project.editable_path(path)?;
-        let doc=parser::load_project_draft(self.project.entry(),self.project.root(),path,text)?;
+        self.preview_drafts(BTreeMap::from([(path.to_owned(),text)]),requested)
+    }
+
+    /// A bounded snapshot of all unsaved editor buffers. Every supplied path
+    /// is validated even if the current document does not reference it.
+    /// Never write drafts to disk or allow script execution.
+    pub fn preview_drafts(&mut self,drafts:BTreeMap<String,String>,requested:usize)->Result<Preview,String>{
+        if drafts.len()>MAX_DRAFTS{return Err("Preview exceeds 16 draft files".into());}
+        let mut bytes=0usize;
+        let mut validated=BTreeMap::new();
+        for (path,text) in drafts {
+            bytes=bytes.saturating_add(text.len());
+            if bytes>parser::scope::MAX_TEXT{return Err("Combined drafts exceed 1 MiB".into());}
+            let path=self.project.editable_path(&path)?;
+            if validated.insert(path,text).is_some(){return Err("Duplicate canonical draft path".into());}
+        }
+        let doc=parser::load_project_drafts(self.project.entry(),self.project.root(),validated)?;
         self.paint_preview(doc,requested)
     }
 

@@ -44,7 +44,7 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
             case "get_registry":return {primitives:[{id:"heading1",kind:"block",properties:["color","font_size"],formats:["pdf"],customization:"Heading"}],components:[{source:"data.toml",metadata:{name:"badge",title:"Badge card",description:"A reusable label",kind:"declarative",version:"1.0",api:1,fields:{label:{type:"string",required:true}}}}]};
             case "render_preview":
               if(window.holdPreview)await new Promise(resolve=>{window.releasePreview=resolve;});
-              if(args.text?.includes("INVALID"))throw new Error("Invalid source fixture");
+              if(Object.values(args.drafts).some(text=>text.includes("INVALID")))throw new Error("Invalid source fixture");
               return {page:0,pages:1,png_base64:png,reused_blocks:0};
             case "save_file":
               if(args.expected!==disk[args.path])throw new Error("File changed on disk");
@@ -111,7 +111,7 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
       await editor.press("End");
       await page.keyboard.insertText(" edited");
       await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Unsaved draft"));
-      assert.ok(await page.evaluate(()=>window.calls.some(c=>c.command==="render_preview"&&c.args.text?.includes("Section edited\r\n"))));
+      assert.ok(await page.evaluate(()=>window.calls.some(c=>c.command==="render_preview"&&c.args.drafts?.["main.sifr"]?.includes("Section edited\r\n"))));
       await page.locator("#undo").click();
       await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Up to date");
       assert.equal(await page.locator("#save-state").textContent(),"Saved");
@@ -190,10 +190,13 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
         await page.keyboard.insertText(" discard-me");
         await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Unsaved draft"));
       }
+      const originalDraft=await editor.textContent();
       await page.getByRole("button",{name:"theme.toml",exact:true}).click();
-      await page.getByRole("button",{name:"Discard",exact:true}).click();
-      await page.waitForFunction(()=>document.querySelector("#file-name").textContent==="theme.toml"&&document.querySelector("#preview-state").textContent==="Up to date");
+      await page.waitForFunction(()=>document.querySelector("#file-name").textContent==="theme.toml");
       assert.equal(await page.locator("#save-state").textContent(),"Saved");
+      assert.equal(await page.locator("#confirm-dialog").isVisible(),false);
+      assert.equal(await page.locator("#export").isDisabled(),true,"inactive dirty tab blocks export");
+      assert.equal(await page.locator("#editor-tabs .tab-dirty").count(),1);
       await page.locator("#undo").click();
       assert.equal(await page.locator("#save-state").textContent(),"Saved","undo cannot cross file boundaries");
       await page.getByRole("button",{name:"heading1 block",exact:true}).click();
@@ -202,6 +205,31 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
       await page.getByRole("button",{name:"Apply to editor"}).click();
       await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Unsaved draft"));
       assert.ok((await editor.textContent()).includes("font_size = 25"));
+      await page.waitForFunction(()=>window.calls.some(c=>c.command==="render_preview"&&c.args.drafts?.["main.sifr"]&&c.args.drafts?.["theme.toml"]?.includes("font_size = 25")));
+      assert.equal(await page.locator("#editor-tabs .tab-dirty").count(),2);
+      await page.getByRole("button",{name:"Switch to main.sifr",exact:true}).click();
+      assert.equal(await editor.textContent(),originalDraft);
+      assert.equal(await page.locator("#save-state").textContent(),"Unsaved changes");
+      // Dirty inactive tab close is cancellable and does not lose either draft.
+      await page.getByRole("button",{name:"Close tab theme.toml",exact:true}).click();
+      await page.getByRole("button",{name:"Cancel",exact:true}).click();
+      assert.equal(await page.locator("#editor-tabs .tab-dirty").count(),2);
+      // Save all persists both files; previously saved bytes are compare-checked.
+      await page.locator("#save-all").click();
+      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Up to date"&&document.querySelector("#save-all").disabled);
+      assert.equal(await page.locator("#editor-tabs .tab-dirty").count(),0);
+      assert.equal(await page.evaluate(()=>window.calls.some(c=>c.command==="save_file"&&c.args.path==="theme.toml"&&c.args.text.includes("font_size = 25"))),true);
+      // Reopen a saved inactive buffer and verify its undo history was retained.
+      await page.getByRole("button",{name:"Switch to theme.toml",exact:true}).click();
+      assert.equal(await page.locator("#save-state").textContent(),"Saved");
+      await page.locator("#undo").click();
+      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Unsaved draft"));
+      assert.ok(!(await editor.textContent()).includes("font_size = 25"));
+      await page.getByRole("button",{name:"Close tab theme.toml",exact:true}).click();
+      await page.getByRole("button",{name:"Discard",exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Up to date");
+      assert.equal(await page.locator("#editor-tabs .tab-dirty").count(),0);
+      assert.equal(await page.locator("#export").isDisabled(),false);
       // Complete the actual application checks before any screenshots.
       // Playwright's WebKit screenshotter temporarily inserts an unnonced
       // <style>body {}</style> to synchronize animations (v1.65.2).

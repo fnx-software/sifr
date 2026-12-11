@@ -210,8 +210,8 @@ pub(crate) fn load_project_document(entry: &Path, root: &Path) -> Result<LoadedD
     load_with_scope(entry, &PluginRegistry::new(), &mut scope::LoadScope::project(root.to_owned())).map(|(doc,_)| doc)
 }
 
-pub(crate) fn load_project_draft(entry:&Path, root:&Path, draft_path:PathBuf, text:String) -> Result<LoadedDoc,String> {
-    let mut scope=scope::LoadScope::project(root.to_owned()).with_draft(draft_path,text);
+pub(crate) fn load_project_drafts(entry:&Path, root:&Path, drafts:std::collections::BTreeMap<PathBuf,String>) -> Result<LoadedDoc,String> {
+    let mut scope=scope::LoadScope::project(root.to_owned()).with_drafts(drafts);
     load_with_scope(entry,&PluginRegistry::new(),&mut scope).map(|(doc,_)|doc)
 }
 

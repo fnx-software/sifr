@@ -1,5 +1,6 @@
 "use strict";
 import {createWorkbench} from "./workbench/index.tsx";
+import {sourceSnapshot} from "./editor/model.js";
 const $ = id => document.getElementById(id);
 const invoke = (command,args={}) => {
   if (!window.__TAURI__?.core?.invoke) return Promise.reject(new Error("Run this interface inside Sifr Studio (Tauri)."));
@@ -9,6 +10,9 @@ const state={project:null,file:null,saved:"",registry:null,category:"primitives"
 let outlineTimer;
 const MAX_OPEN_TABS=16;
 const tabs=new Map();
+// Only modified text is overlaid. The native loader enforces the same
+// 16-file / 1 MiB aggregate budget and validates all paths independently.
+const drafts=new Map();
 const workbench=createWorkbench({openFile:path=>void switchFile(path),closeTab:path=>void closeTab(path)});
 const editor=window.SifrEditor.create($("source"),{
   change:()=>{edited();scheduleOutline();},
@@ -54,7 +58,8 @@ $("wrap").addEventListener("click",()=>{
   const wrap=$("wrap").getAttribute("aria-pressed")!=="true";
   $("wrap").setAttribute("aria-pressed",String(wrap));editor.setWrap(wrap);
 });
-const dirty=()=>Boolean(state.file && editor.value!==state.saved);
+const dirty=()=>drafts.has(state.file);
+const anyDirty=()=>drafts.size>0;
 function status(message,error=false){$("status").removeAttribute("data-preview-error");$("status").textContent=String(message);$("status").toggleAttribute("data-error",error);}
 function label(node,message,error=false){node.textContent=message;node.toggleAttribute("data-error",error);}
 function errorText(error){return error instanceof Error?error.message:String(error);}
@@ -64,6 +69,7 @@ function controls(){
   for(const id of ["undo","redo","find","goto-line","complete","wrap"])$(id).disabled=state.busy||!state.file;
   $("outline").disabled=state.busy||$("outline").options.length<=1;
   $("save").disabled=nativeBusy||!dirty();
+  $("save-all").disabled=nativeBusy||!anyDirty();
   $("open").disabled=nativeBusy;$("new").disabled=nativeBusy;
   $("reload-file").disabled=nativeBusy||!state.file;
   $("refresh-registry").disabled=nativeBusy||!state.project;
@@ -71,12 +77,17 @@ function controls(){
   $("registry-kind").disabled=!state.registry;
   for(const el of $("inspector-detail").querySelectorAll("[data-registry-action]"))el.disabled=nativeBusy;
   $("refresh").disabled=nativeBusy||!state.project;
-  $("export").disabled=nativeBusy||!state.project||dirty()||!state.previewValid;
+  $("export").disabled=nativeBusy||!state.project||anyDirty()||!state.previewValid;
   $("prev").disabled=nativeBusy||!state.previewValid||state.page===0;
   $("next").disabled=nativeBusy||!state.previewValid||state.page+1>=state.pages;
   $("save-state").textContent=state.file?(dirty()?"Unsaved changes":"Saved"):"No file selected";
   for(const el of $("files").querySelectorAll("button")) el.disabled=state.busy;
-  workbench.update({files:state.project?.files??[],tabs:[...tabs.keys()],active:state.file,dirty:dirty(),busy:state.busy});
+  for(const button of $("files").querySelectorAll("button[data-file]")){
+    const modified=drafts.has(button.dataset.file);
+    button.dataset.dirty=String(modified);
+    button.setAttribute("aria-label",button.dataset.file+(modified?" (unsaved)":""));
+  }
+  workbench.update({files:state.project?.files??[],tabs:[...tabs.keys()],active:state.file,dirtyPaths:[...drafts.keys()],busy:state.busy});
 }
 // Scoped read_file uses an independent native reader. Mutations remain serialized.
 async function run(task,independentRead=false){
@@ -87,17 +98,26 @@ async function run(task,independentRead=false){
   finally {state.busy=false;controls();}
 }
 function ask(dialog){
+  if(document.querySelector("dialog[open]"))return Promise.resolve("cancel");
   return new Promise(resolve=>{
     dialog.returnValue="cancel";
     dialog.addEventListener("close",()=>resolve(dialog.returnValue),{once:true});
     dialog.showModal();
   });
 }
-async function canDiscard(){return !dirty()||await ask($("confirm-dialog"))==="discard";}
+async function canDiscard(paths){
+  const modified=paths.filter(path=>drafts.has(path));
+  if(!modified.length)return true;
+  if(document.querySelector("dialog[open]"))return false;
+  $("discard-message").textContent=modified.length===1
+    ?"Discard unsaved changes to "+modified[0]+"? Saved files will not be affected."
+    :"Discard unsaved changes to "+modified.length+" files? Saved files will not be affected.";
+  return await ask($("confirm-dialog"))==="discard";
+}
 function renderFiles(){
   $("files").replaceChildren();
   for(const path of state.project?.files??[]){
-    const b=document.createElement("button");b.type="button";b.textContent=path;b.title=path;
+    const b=document.createElement("button");b.type="button";b.textContent=path;b.title=path;b.dataset.file=path;
     b.setAttribute("aria-current",String(path===state.file));b.addEventListener("click",()=>switchFile(path));$("files").append(b);
   }
 }
@@ -115,36 +135,37 @@ function invalidatePreview(){
   state.revision++;state.previewValid=false;
   label($("preview-state"),"Waiting for layout…");controls();schedulePreview(0);
 }
-function activateFile(file,session,discard){
-  if(state.file)tabs.set(state.file,{file:{path:state.file,text:state.saved},session:discard?null:editor.captureSession()});
+function activateFile(file,session){
+  if(state.file)tabs.set(state.file,{file:{path:state.file,text:state.saved},session:editor.captureSession()});
   setFile(file,session);
-  // A clean file selection is not a document edit.
-  if(discard)invalidatePreview();
+  // Selection does not change the document-wide draft snapshot.
   status("File opened.");
 }
 async function switchFile(path){
   if(state.busy||path===state.file||!state.project?.files.includes(path))return false;
   if(!tabs.has(path)&&tabs.size>=MAX_OPEN_TABS){status("Close a tab before opening another (16 open-file limit).",true);return false;}
-  const discard=dirty();
-  if(discard&&(!await canDiscard()||state.busy))return false;
+  if(document.querySelector("dialog[open]"))return false;
   const cached=tabs.get(path);
-  if(cached){activateFile(cached.file,cached.session,discard);editor.view.focus();return true;}
-  const opened=await run(async()=>{activateFile(await invoke("read_file",{path}),null,discard);},true);
+  if(cached){activateFile(cached.file,cached.session);editor.view.focus();return true;}
+  const opened=await run(async()=>{activateFile(await invoke("read_file",{path}),null);},true);
   if(opened)editor.view.focus();
   return opened;
 }
 async function closeTab(path){
   if(state.busy||!tabs.has(path)||tabs.size===1)return;
+  if(!await canDiscard([path])||state.busy)return;
   if(path===state.file){
     const next=[...tabs.keys()].find(key=>key!==path);
     if(!await switchFile(next))return;
   }
-  tabs.delete(path);controls();
+  tabs.delete(path);
+  if(drafts.delete(path))invalidatePreview();
+  else controls();
 }
 async function setProject(project){
   if(!project)return;
   clearTimeout(state.timer);
-  tabs.clear();
+  tabs.clear();drafts.clear();
   state.project=project;state.file=null;state.saved="";editor.reset(null,"");renderOutline();
   state.page=0;state.pages=0;state.previewValid=false;state.revision++;state.selection=null;state.registry=null;
   state.category="primitives";
@@ -172,11 +193,11 @@ async function loadRegistry(){
   }
 }
 $("open").addEventListener("click",async()=>{
-  if(state.busy||!await canDiscard())return;
+  if(state.busy||state.rendering||!await canDiscard([...drafts.keys()]))return;
   if(await run(async()=>setProject(await invoke("open_project"))))schedulePreview(0);
 });
 $("new").addEventListener("click",async()=>{
-  if(state.busy||!await canDiscard())return;
+  if(state.busy||state.rendering||!await canDiscard([...drafts.keys()]))return;
   let templates;
   if(!await run(async()=>{templates=await invoke("list_templates");}))return;
   $("template-select").replaceChildren(...templates.map(t=>new Option(t.title+" — "+t.description,t.id)));
@@ -184,23 +205,53 @@ $("new").addEventListener("click",async()=>{
   if(await ask($("new-dialog"))!=="create")return;
   if(await run(async()=>setProject(await invoke("new_project",{template:$("template-select").value,name:$("project-name").value}))))schedulePreview(0);
 });
-async function save(){
-  if(!dirty())return;
-  if(state.busy||state.rendering){status("Another native operation is running; your changes remain unsaved.");return;}
-  const path=state.file,text=editor.value,expected=state.saved;
-  if(await run(async()=>{
-    const saved=await invoke("save_file",{path,expected,text});
-    state.saved=saved.text;editor.markSaved(saved.text);tabs.set(path,{file:saved,session:null});status("Saved "+path);
-    await loadRegistry();
-  }))schedulePreview(0);
+async function savePaths(paths){
+  const targets=paths.filter(path=>drafts.has(path));
+  if(!targets.length)return;
+  if(state.busy||state.rendering||document.querySelector("dialog[open]")){
+    status("Another native operation is running; your changes remain unsaved.");return;
+  }
+  await run(async()=>{
+    let completed=0;
+    let failure=null;
+    for(const path of targets){
+      const entry=tabs.get(path);
+      if(!entry){failure="Missing open file: "+path;break;}
+      try{
+        const saved=await invoke("save_file",{path,expected:entry.file.text,text:drafts.get(path)});
+        // Keep undo history but rebase the byte-exact saved snapshot.
+        if(path===state.file){
+          state.saved=saved.text;editor.markSaved(saved.text);
+        }else if(entry.session){
+          entry.session.snapshot=sourceSnapshot(saved.text);
+        }
+        entry.file=saved;drafts.delete(path);completed++;
+      }catch(error){
+        failure=path+": "+errorText(error);break;
+      }
+    }
+    if(completed){invalidatePreview();await loadRegistry();}
+    if(failure)status("Saved "+completed+" of "+targets.length+" files. "+failure+" — remaining changes kept.",true);
+    else status(targets.length===1?"Saved "+targets[0]:"Saved "+completed+" files.");
+  });
 }
+function save(){return savePaths([state.file]);}
+function saveAll(){return savePaths([...drafts.keys()]);}
 $("save").addEventListener("click",save);
+$("save-all").addEventListener("click",saveAll);
 $("reload-file").addEventListener("click",async()=>{
-  if(state.busy||!state.file||!await canDiscard())return;
-  await run(async()=>{setFile(await invoke("read_file",{path:state.file}));invalidatePreview();await loadRegistry();status("Reloaded from disk.");});
+  if(state.busy||state.rendering||!state.file||!await canDiscard([state.file]))return;
+  await run(async()=>{
+    const file=await invoke("read_file",{path:state.file});
+    drafts.delete(file.path);setFile(file);invalidatePreview();await loadRegistry();status("Reloaded from disk.");
+  });
 });
 $("refresh-registry").addEventListener("click",()=>run(loadRegistry));
 function edited(){
+  if(!state.file)return;
+  const text=editor.value;
+  if(text===state.saved)drafts.delete(state.file);
+  else drafts.set(state.file,text);
   state.revision++;state.previewValid=false;
   label($("preview-state"),"Waiting for layout…");controls();schedulePreview(350);
 }
@@ -212,18 +263,19 @@ function schedulePreview(delay=350){
 }
 async function preview(page){
   if(!state.project||state.busy||state.rendering)return;
-  const revision=state.revision,path=state.file,text=editor.value,unsaved=dirty();
+  const revision=state.revision,unsaved=anyDirty();
+  const snapshot=Object.fromEntries(drafts);
   state.rendering=true;controls();
   label($("preview-state"),"Rendering…");
   try{
-      const result=await invoke("render_preview",{page,path:unsaved?path:null,text:unsaved?text:null});
+      const result=await invoke("render_preview",{page,drafts:snapshot});
       if(revision!==state.revision)return;
       state.page=result.page;state.pages=result.pages;state.previewValid=true;
       $("page-image").src="data:image/png;base64,"+result.png_base64;
       $("page-image").alt="Rendered page "+(state.page+1)+" of "+state.pages;
       $("page-image").hidden=false;$("preview-empty").hidden=true;
       $("page-count").textContent=(state.page+1)+" / "+state.pages;
-      label($("preview-state"),unsaved?"Unsaved draft · Native preview":"Up to date");
+      label($("preview-state"),unsaved?"Unsaved draft"+(Object.keys(snapshot).length>1?"s ("+Object.keys(snapshot).length+")":"")+" · Native preview":"Up to date");
       $("metrics").textContent=result.reused_blocks+" blocks reused";
       if($("status").hasAttribute("data-preview-error")){
         $("status").removeAttribute("data-preview-error");status("Preview updated.");
@@ -239,7 +291,7 @@ $("prev").addEventListener("click",()=>preview(Math.max(0,state.page-1)));
 $("next").addEventListener("click",()=>preview(state.page+1));
 $("zoom").addEventListener("change",()=>{$("preview-scroll").dataset.zoom=$("zoom").value;});
 $("export").addEventListener("click",async()=>{
-  if(state.busy||state.rendering||dirty()||!state.previewValid)return;
+  if(state.busy||state.rendering||anyDirty()||!state.previewValid)return;
   if(await ask($("export-dialog"))!=="export")return;
   await run(async()=>{if(await invoke("export_document",{format:$("export-format").value,page:state.page}))status("Export completed.");});
 });
@@ -383,11 +435,11 @@ function renderDetail(){
 }
 document.addEventListener("keydown",event=>{
   if(!(event.metaKey||event.ctrlKey))return;
-  if(event.key.toLowerCase()==="s"){event.preventDefault();void save();}
+  if(event.key.toLowerCase()==="s"){event.preventDefault();if(event.shiftKey)void saveAll();else void save();}
   if(event.key.toLowerCase()==="o"){event.preventDefault();$("open").click();}
 });
 if(window.__TAURI__?.event?.listen){
-  window.__TAURI__.event.listen("studio-close-request",async()=>{if(!state.busy&&await canDiscard())await invoke("close_studio");})
+  window.__TAURI__.event.listen("studio-close-request",async()=>{if(!state.busy&&await canDiscard([...drafts.keys()]))await invoke("close_studio");})
     .catch(error=>status(errorText(error),true));
 }else status("Launch using the Tauri desktop binary. Native commands are unavailable in a plain browser.",true);
 controls();
