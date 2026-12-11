@@ -52,7 +52,7 @@ There is no signed app bundle in this slice.
 
 ## What is implemented
 
-- File explorer, one unsaved editor buffer, explicit save and external edit conflict check.
+- File explorer, independent open-file buffers, explicit save/save all and external edit conflict checks.
 - Script-free registry of the native primitives and actual referenced @data
   component declarations across includes; duplicate IDs rejected.
 - Typed component field controls and schema-validated source insertion.
@@ -66,15 +66,14 @@ There is no signed app bundle in this slice.
 ## Boundaries and known gaps
 
 The interface is English, with Unicode source and an explicit RTL/LTR/auto editor
-direction. Full UI localization, full language-server diagnostics, multi-file unsaved buffers,
-file creation/rename, a dedicated global theme/effects inspector, local template
+direction. Full UI localization, full language-server diagnostics, file creation/rename, a dedicated global theme/effects inspector, local template
 picker, interactive visual component builder and other export buttons are later
 work. The existing CLI still supports PDF, PNG, HTML, EPUB and DOCX and trusted
 opt-in Rhai scripts.
 
 For this early desktop slice, scripts are never executed; font database is
 system fonts only. Component discovery is based on saved source and data.
-Preview is of the current single unsaved file over saved project dependencies.
+Preview overlays the bounded snapshot of all unsaved files on saved project dependencies.
 External edits are not watched automatically; Refresh reads saved dependencies,
 and Reload File detects explicit discard. Running render work is serialized;
 revision checks discard outdated results but do not preempt an ongoing native job.
@@ -95,7 +94,7 @@ UI. There is no network, remote plugin loading, account system or database.
 
 ## P2.1 source editor
 
-CodeMirror 6 provides selection, Unicode editing, line numbers, history, search/replace, go-to-line, wrapping and completion. Sifr and Rhai use lexical modes; TOML uses the upstream stream mode. Sifr's legacy single-asterisk bold and underscore italic remain unchanged. Native registry metadata supplies component names, fields and primitive properties; known source directives and project-local paths complete without running scripts. Completion is assistance, not a second parser. The outline lists headings/includes, TOML tables and Rhai functions in the current file. A new file resets editor history; the existing single-buffer discard/conflict policy remains. Untouched source retains exact line endings; uniform CRLF/CR is preserved during editing, mixed endings normalize to LF on edits and are identified in the footer. The source byte cap is 1 MiB. Auto/LTR/RTL direction and line wrap are explicit controls. CodeMirror's injected local styles use the nonce from Tauri's CSP-injected style element; no relaxed CSP or generic IPC permissions.
+CodeMirror 6 provides selection, Unicode editing, line numbers, history, search/replace, go-to-line, wrapping and completion. Sifr and Rhai use lexical modes; TOML uses the upstream stream mode. Sifr's legacy single-asterisk bold and underscore italic remain unchanged. Native registry metadata supplies component names, fields and primitive properties; known source directives and project-local paths complete without running scripts. Completion is assistance, not a second parser. The outline lists headings/includes, TOML tables and Rhai functions in the current file. Newly opened files start their own history; open tabs retain independent histories. Dirty close/reload/project replacement and compare-before-save protection remain. Untouched source retains exact line endings; uniform CRLF/CR is preserved during editing, mixed endings normalize to LF on edits and are identified in the footer. The source byte cap is 1 MiB. Auto/LTR/RTL direction and line wrap are explicit controls. CodeMirror's injected local styles use the nonce from Tauri's CSP-injected style element; no relaxed CSP or generic IPC permissions.
 
 Build once before cargo run; rebuild the UI when frontend source changes. Node tests: npm --prefix studio test. Browser tests: install Playwright Chromium and WebKit, then npm --prefix studio run test:browser. Browser tests use a strict-CSP local server and mock IPC; they are not a substitute for native macOS testing. Tauri and all Rust rendering remain independent of Node in the CLI crate.
 
@@ -123,7 +122,7 @@ On Linux, add --with-deps to the Playwright install command if system libraries 
 
 React 19 and TypeScript own the activity strip, panel toggles, open-file tabs, quick open (Cmd/Ctrl+P) and a small command palette (Cmd/Ctrl+Shift+P). The tested editor and inspector/controller remain DOM islands during staged migration. Production esbuild bundle, no CDN. Run `npm --prefix studio run typecheck` before building.
 
-Clean tabs (up to 16) retain CodeMirror state, history, selection and scroll. Cached switches avoid IPC; clean file selection does not invalidate the document preview. An immutable scoped native project reader permits uncached reads during rendering. Save/reload/export/project changes and registry IPC still serialize. Unsaved changes still require explicit discard or save before switching (multi-draft is pending). Discard invalidates preview revision; stale renders cannot replace the latest preview. Explicit reload and compare-before-save remain. Cached files are not watched. Final-tab close disabled. No added filesystem permissions or script trust.
+Clean tabs (up to 16) retain CodeMirror state, history, selection and scroll. Cached switches avoid IPC; clean file selection does not invalidate the document preview. An immutable scoped native project reader permits uncached reads during rendering. Save/reload/export/project changes and registry IPC still serialize. This initial A-slice restriction is superseded by the B-slice multi-draft implementation below. Discard invalidates preview revision; stale renders cannot replace the latest preview. Explicit reload and compare-before-save remain. Cached files are not watched. Final-tab close disabled. No added filesystem permissions or script trust.
 
 Browser tests exercise delayed mocked preview, cached/uncached navigation, quick open, tab close and independent history. This is an ordering test, not a hardware benchmark. Native macOS release performance, multi-draft, cancellable rendering, split/resizable panes, layout persistence and full React migration are pending.
 
@@ -134,3 +133,5 @@ The independent read lane admits at most one in-flight operation; its permit is 
 All open tabs keep independent unsaved text, editor state, history and line-ending metadata. Selecting another file does not prompt or alter the project preview. Dirty markers appear in tabs and the explorer. Render requests send the document-wide draft snapshot to the native parser, with a maximum of 16 files and 1 MiB combined unsaved text (the existing aggregate load budget still applies). All supplied paths must be valid scoped files even when unused by the document. No draft is written by preview, and scripts remain disabled.
 
 Save (Cmd/Ctrl+S) saves only the active file; Save all (Cmd/Ctrl+Shift+S) saves modified tabs in order, using each tab's exact previous disk contents. Save all is not an atomic transaction: it stops at the first error, reports how many succeeded, and keeps every remaining draft. Export is blocked while any tab is dirty. Closing/reloading a dirty tab and replacing/closing a dirty project require confirmation. Cached buffers are not watched and there is not yet crash recovery. Registry metadata still comes from saved files; no automatic script execution. Final-tab closing remains disabled. The old single-draft API remains available to Rust clients via a compatibility wrapper; the desktop IPC now takes a map of drafts.
+
+The browser suite also simulates an external edit to the second file during Save all: the first file is saved, the conflicting second buffer stays dirty, and reload with explicit discard restores its external contents.

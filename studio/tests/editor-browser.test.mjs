@@ -36,6 +36,7 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
         document.addEventListener("securitypolicyviolation",e=>window.violations.push(e.violatedDirective));
         window.calls=[];
         const disk={"main.sifr":"# Title\r\n\r\nمرحبا\r\n\r\n## Section\r\n","theme.toml":"[primitives.heading1]\ncolor=[1,2,3]\n","script.rhai":"fn render() { let score = 18; }","data.toml":"[components.badge]\n"};
+        window.externalWrite=(path,text)=>{disk[path]=text;};
         window.__TAURI__={core:{invoke:async(command,args)=>{
           window.calls.push({command,args});
           switch(command){
@@ -230,6 +231,28 @@ for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
       await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Up to date");
       assert.equal(await page.locator("#editor-tabs .tab-dirty").count(),0);
       assert.equal(await page.locator("#export").isDisabled(),false);
+      // Save all must never silently lose a later file on a partial conflict.
+      await page.waitForFunction(()=>document.querySelector("#file-name").textContent==="main.sifr");
+      await editor.press("End");
+      await page.keyboard.insertText(" conflict-main");
+      await page.getByRole("button",{name:"Switch to data.toml",exact:true}).click();
+      await editor.press("End");
+      await page.keyboard.insertText(" conflict-data");
+      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Unsaved drafts (2)"));
+      await page.evaluate(()=>window.externalWrite("data.toml","# External edit\n"));
+      await page.locator("#save-all").click();
+      await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Saved 1 of 2 files. data.toml: File changed on disk"));
+      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent.includes("Unsaved draft")&&!document.querySelector("#reload-file").disabled);
+      assert.equal(await page.locator("#editor-tabs .tab-dirty").count(),1);
+      assert.ok((await editor.textContent()).includes("conflict-data"));
+      assert.equal(await page.locator("#export").isDisabled(),true);
+      await page.locator("#reload-file").click();
+      await page.getByRole("button",{name:"Discard",exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector("#preview-state").textContent==="Up to date");
+      assert.ok((await editor.textContent()).includes("External edit"));
+      assert.equal(await page.locator("#editor-tabs .tab-dirty").count(),0);
+      await page.getByRole("button",{name:"Switch to main.sifr",exact:true}).click();
+      assert.ok((await editor.textContent()).includes("conflict-main"));
       // Complete the actual application checks before any screenshots.
       // Playwright's WebKit screenshotter temporarily inserts an unnonced
       // <style>body {}</style> to synchronize animations (v1.65.2).

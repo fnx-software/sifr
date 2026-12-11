@@ -41,3 +41,5 @@ User approved Tauri 2 + React + TypeScript + CodeMirror 6 + Rust Core. Start wit
 
 ### P2.2.1-B Multi-buffer editing
 The editor retains each open buffer and its unsaved text. Native scoped parsing overlays a bounded map of drafts, not one selected file. Save all uses compare-before-write per file and explicitly reports partial completion; export requires all buffers clean. Dirty close/reload/project replacement require confirmation. No disk writes during preview, new permissions or scripts. Multi-draft parser parity and browser navigation/save/close regression tests accompany this slice.
+
+Save-all regression coverage includes partial completion after a compare-before-write conflict, followed by explicit reload. Earlier A-slice single-buffer limitations are historical.
