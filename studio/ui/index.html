@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sifr Studio</title>
+<link rel="stylesheet" href="style.css">
+<!-- Tauri supplies the CSP style nonce; CodeMirror reuses it for local CSS. -->
+<style id="editor-style-nonce"></style>
+<script src="editor.bundle.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="toolbar">
+  <div class="identity"><span class="logo" aria-hidden="true">س</span><div><strong>Sifr Studio</strong><span class="subtle">Document workspace</span></div></div>
+  <div class="project-label" id="project-label">No project open</div><div id="quick-open-host"></div>
+  <div class="actions">
+    <button id="new" type="button">New project</button>
+    <button id="open" type="button">Open…</button>
+    <button id="save" type="button" disabled title="Save active file (Cmd/Ctrl+S)">Save</button><button id="save-all" type="button" disabled title="Save all modified files (Cmd/Ctrl+Shift+S)">Save all</button>
+    <button id="export" type="button" class="primary" disabled>Export…</button>
+  </div>
+</header>
+<main class="workspace"><nav id="activity-host" class="activity-bar" aria-label="Workspace panels"></nav>
+  <aside class="sidebar" aria-label="Project explorer">
+    <div class="pane-heading"><h2>Project files</h2><button id="reload-file" class="quiet" disabled title="Reload file from disk">Reload</button></div>
+    <div id="files" class="files"><p class="empty">Open a .sifr project to browse its source and theme files.</p></div>
+    <div class="sidebar-foot"><span class="small-label">Project scope</span><p>Only local project files are accessible. Script metadata is readable; execution is disabled in this preview.</p></div>
+  </aside>
+  <section class="editor pane" aria-label="Source editor">
+    <div id="editor-tabs" class="editor-tabs" aria-label="Open files"></div>
+    <div class="pane-heading"><div><h2 id="file-name">Source</h2><span id="save-state" class="subtle">No file selected</span></div><label class="direction">Direction <select id="direction"><option value="auto">Auto</option><option value="ltr">LTR</option><option value="rtl">RTL</option></select></label></div>
+    <div class="editor-tools" role="group" aria-label="Source editing tools">
+      <button id="undo" title="Undo (Cmd/Ctrl+Z)" disabled>Undo</button><button id="redo" title="Redo" disabled>Redo</button>
+      <button id="find" title="Find and replace (Cmd/Ctrl+F)" disabled>Find</button>
+      <button id="goto-line" title="Go to line" disabled>Go to line</button>
+      <button id="complete" title="Show suggestions (Ctrl+Space)" disabled>Suggest</button>
+      <button id="wrap" aria-pressed="true" title="Toggle line wrapping" disabled>Wrap</button>
+      <label class="outline-label">Outline <select id="outline" disabled aria-label="Jump to a document heading or section"><option value="">Jump to section…</option></select></label>
+    </div>
+    <div id="source" class="source-host" aria-label="Source editor area"></div>
+    <div class="editor-foot"><span id="source-kind">Sifr / TOML / Rhai</span><span id="cursor-position">—</span><span id="line-ending">—</span></div>
+    <p id="editor-help" class="editor-help">⌘ / Ctrl + S · Save · Ctrl + Space · Suggestions</p>
+  </section>
+  <section class="preview pane" aria-label="Paginated preview">
+    <div class="pane-heading"><div><h2>Page preview</h2><span id="preview-state" class="subtle">No document</span></div><button id="refresh" class="quiet" disabled>Refresh</button></div>
+    <div class="page-tools">
+      <button id="prev" aria-label="Previous page" disabled>‹</button><span id="page-count">— / —</span><button id="next" aria-label="Next page" disabled>›</button>
+      <label for="zoom" class="sr-only">Preview zoom</label><select id="zoom"><option value="75">75%</option><option value="100" selected>100%</option><option value="125">125%</option><option value="150">150%</option></select>
+    </div>
+    <div id="preview-scroll" class="preview-scroll" data-zoom="100">
+      <div id="preview-empty" class="preview-empty"><span class="paper-icon" aria-hidden="true">▤</span><h3>Your document, on paper</h3><p>Open or create a project. Sifr renders each page using its native layout engine.</p></div>
+      <img id="page-image" alt="Rendered document page" hidden>
+    </div>
+  </section>
+  <aside class="inspector pane" aria-label="Component registry">
+    <div class="pane-heading"><div><h2>Component registry</h2><span id="registry-state" class="subtle">Native + project</span></div><button id="refresh-registry" class="quiet" disabled>Reload</button></div>
+    <div class="tabs" role="group" aria-label="Registry category"><button id="tab-primitives" aria-pressed="true">Primitives</button><button id="tab-components" aria-pressed="false">Components</button></div>
+    <div class="registry-filters">
+      <label class="sr-only" for="registry-search">Search component registry</label>
+      <input id="registry-search" type="search" placeholder="Search registry…" autocomplete="off" disabled>
+      <label class="sr-only" for="registry-kind">Filter by kind</label>
+      <select id="registry-kind" disabled><option value="">All kinds</option></select>
+      <span id="registry-count" class="subtle" role="status" aria-live="polite"></span>
+    </div>
+    <div id="registry-list" class="registry-list"><p class="empty">Open a project to inspect components.</p></div>
+    <div id="inspector-detail" class="inspector-detail"></div>
+  </aside>
+</main>
+<footer class="status-bar"><span id="status" role="status" aria-live="polite">Ready · Local files only</span><span id="metrics">Native engine</span></footer>
+<dialog id="confirm-dialog"><form method="dialog"><h2>Unsaved changes</h2><p id="discard-message">Discard unsaved changes? Saved files will not be affected.</p><div class="dialog-actions"><button value="cancel" autofocus>Cancel</button><button value="discard" class="danger">Discard</button></div></form></dialog>
+<dialog id="new-dialog"><form method="dialog"><h2>New project</h2><p>Choose a built-in template. The original template remains unchanged.</p><label>Template<select id="template-select" required></select></label><label>Project folder name<input id="project-name" maxlength="64" pattern="[A-Za-z0-9_-]+" required placeholder="my-book"></label><div class="dialog-actions"><button value="cancel" formnovalidate>Cancel</button><button value="create" class="primary">Choose location…</button></div></form></dialog>
+<dialog id="export-dialog"><form method="dialog"><h2>Export document</h2><p>Choose a new file. Studio never overwrites existing exports.</p><label>Format<select id="export-format"><option value="pdf">PDF — all pages</option><option value="png">PNG — current page</option></select></label><div class="dialog-actions"><button value="cancel">Cancel</button><button value="export" class="primary">Choose destination…</button></div></form></dialog>
+<div id="workbench-host"></div>
+</body></html>

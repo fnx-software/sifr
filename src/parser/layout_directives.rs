@@ -80,7 +80,7 @@ pub(super) fn settings(raw: &str) -> Result<Vec<(&str, &str)>, String> {
     Ok(result)
 }
 
-pub(super) fn parse_float(raw: &str, parent: &Path, watched: &mut Vec<PathBuf>) -> Result<Block, String> {
+pub(super) fn parse_float(raw: &str, parent: &Path, watched: &mut Vec<PathBuf>, scope: &mut super::scope::LoadScope) -> Result<Block, String> {
     let mut spec = FloatSpec {
         side: FloatSide::Start, shape: FloatShape::Rect, width: 120.0,
         height: None, padding: 10.0, image: None, alt: String::new(),
@@ -100,8 +100,7 @@ pub(super) fn parse_float(raw: &str, parent: &Path, watched: &mut Vec<PathBuf>) 
             "pad" => spec.padding = value.parse().map_err(|_| "Invalid float padding")?,
             "alt" => spec.alt = value.to_owned(),
             "image" => {
-                let path = std::fs::canonicalize(parent.join(value))
-                    .map_err(|e| format!("Cannot find float image: {e}"))?;
+                let path = scope.asset(&parent.join(value)).map_err(|e| format!("Cannot find float image: {e}"))?;
                 if !path.is_file() { return Err("Float image must be a regular local file".into()); }
                 spec.image = Some(path.to_str().ok_or("Invalid UTF-8 image path")?.to_owned());
                 watched.push(path);
@@ -212,14 +211,13 @@ pub(super) fn parse_sidenote(raw: &str) -> Result<Block, String> {
 }
 
 
-pub(super) fn parse_fullbleed(raw: &str, parent: &Path, watched: &mut Vec<PathBuf>) -> Result<Block, String> {
+pub(super) fn parse_fullbleed(raw: &str, parent: &Path, watched: &mut Vec<PathBuf>, scope: &mut super::scope::LoadScope) -> Result<Block, String> {
     let mut path = None;
     let mut alt = None;
     for (key, value) in settings(raw)? {
         match key {
             "image" => {
-                let canonical = std::fs::canonicalize(parent.join(value))
-                    .map_err(|e| format!("Cannot find full-bleed artwork: {e}"))?;
+                let canonical = scope.asset(&parent.join(value)).map_err(|e| format!("Cannot find full-bleed artwork: {e}"))?;
                 if !canonical.is_file() { return Err("Artwork must be a regular local file".into()); }
                 let name = canonical.to_str().ok_or("Invalid UTF-8 image path")?.to_owned();
                 watched.push(canonical);

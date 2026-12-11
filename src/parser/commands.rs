@@ -34,7 +34,7 @@ pub fn extract_arg(line: &str) -> String {
     }
 }
 
-pub fn parse_sifr_recursive(
+pub(super) fn parse_sifr_scoped(
     file_path: &Path,
     visited: &mut HashSet<PathBuf>,
     watched: &mut Vec<PathBuf>,
@@ -44,9 +44,10 @@ pub fn parse_sifr_recursive(
     data_paths: &mut Vec<PathBuf>,
     doc_title: &mut Option<String>,
     plugin_registry: &PluginRegistry,
+    scope: &mut super::scope::LoadScope,
 ) -> Result<(), String> {
-    let canonical = std::fs::canonicalize(file_path)
-        .map_err(|e| format!("Cannot find file {}: {}", file_path.display(), e))?;
+    scope.check_parse(visited.len() + 1, blocks.len())?;
+    let (canonical, content) = scope.text(file_path)?;
     
     if !visited.insert(canonical.clone()) {
         return Err(format!("Circular @include detected: {}", file_path.display()));
@@ -54,8 +55,7 @@ pub fn parse_sifr_recursive(
     
     watched.push(canonical.clone());
     let parent_dir = canonical.parent().unwrap_or_else(|| Path::new("."));
-    let content = std::fs::read_to_string(&canonical)
-        .map_err(|e| format!("Cannot read {}: {}", file_path.display(), e))?;
+    // Source was read through the load policy before any parsing.
     
     let mut para_buf = String::new();
     let flush_para = |buf: &mut String, out: &mut Vec<Block>| {
@@ -70,6 +70,7 @@ pub fn parse_sifr_recursive(
     let mut i = 0;
     
     while i < lines.len() {
+        scope.check_parse(visited.len(), blocks.len())?;
         let line = lines[i].trim();
         
         if line.is_empty() { flush_para(&mut para_buf, blocks); i += 1; continue; }
@@ -139,11 +140,11 @@ pub fn parse_sifr_recursive(
             let (name, raw) = line.split_once('[').ok_or("Invalid layout directive")?;
             let raw = raw.strip_suffix(']').ok_or("Layout directive settings must be on one line")?;
             let block = match name {
-                "@float" => super::layout_directives::parse_float(raw, parent_dir, watched)?,
+                "@float" => super::layout_directives::parse_float(raw, parent_dir, watched, scope)?,
                 "@grid" => super::layout_directives::parse_grid(raw, &lines, &mut i)?,
                 "@place" => super::layout_directives::parse_place(raw)?,
                 "@sidenote" => super::layout_directives::parse_sidenote(raw)?,
-                "@fullbleed" => super::layout_directives::parse_fullbleed(raw, parent_dir, watched)?,
+                "@fullbleed" => super::layout_directives::parse_fullbleed(raw, parent_dir, watched, scope)?,
                 _ => return Err("Unknown layout directive".into()),
             };
             blocks.push(block);
@@ -204,7 +205,7 @@ pub fn parse_sifr_recursive(
         } else if line.starts_with("@include(") {
             flush_para(&mut para_buf, blocks);
             let rel = extract_arg(line);
-            parse_sifr_recursive(&parent_dir.join(rel), visited, watched, blocks, theme_path, page_overrides, data_paths, doc_title, plugin_registry)?;
+            parse_sifr_scoped(&parent_dir.join(rel), visited, watched, blocks, theme_path, page_overrides, data_paths, doc_title, plugin_registry, scope)?;
         } else if line.starts_with("@theme(") {
             flush_para(&mut para_buf, blocks);
             *theme_path = Some(parent_dir.join(extract_arg(line)));
@@ -224,6 +225,7 @@ pub fn parse_sifr_recursive(
                 }
             }
             if count > 100_000 { return Err("Lorem count exceeds 100000 words".to_string()); }
+            scope.lorem(count)?;
             blocks.push(Block::Paragraph(vec![RichSpan::plain(generate_lorem(count, arabic))]));
         } else if line.starts_with("@StatBlock(") || line.starts_with("@StatBlock[") {
             flush_para(&mut para_buf, blocks);
@@ -261,8 +263,7 @@ pub fn parse_sifr_recursive(
         } else if line.starts_with("![") {
             flush_para(&mut para_buf, blocks);
             let (path, alt, width, caption) = super::markdown::parse_image_spec(line).ok_or("Invalid image syntax")?;
-            let path = std::fs::canonicalize(parent_dir.join(path))
-                .map_err(|e| format!("Cannot find image: {e}"))?;
+            let path = scope.asset(&parent_dir.join(path)).map_err(|e| format!("Cannot find image: {e}"))?;
             if !path.is_file() { return Err("Image must be a regular local file".into()); }
             watched.push(path.clone());
             let path = path.to_str().ok_or("Image path is not valid UTF-8")?.to_owned();
@@ -322,6 +323,7 @@ pub fn parse_sifr_recursive(
         i += 1;
     }
     flush_para(&mut para_buf, blocks);
+    scope.check_parse(visited.len(), blocks.len())?;
     visited.remove(&canonical);
     Ok(())
 }
@@ -347,4 +349,18 @@ fn generate_lorem(count: usize, arabic: bool) -> String {
         out.push(bank[i % bank.len()]);
     }
     out.join("")
+}
+
+
+/// Trusted-source parser retained for CLI/library compatibility.
+#[allow(clippy::too_many_arguments)]
+pub fn parse_sifr_recursive(
+    file_path: &Path, visited: &mut HashSet<PathBuf>, watched: &mut Vec<PathBuf>,
+    blocks: &mut Vec<Block>, theme_path: &mut Option<PathBuf>,
+    page_overrides: &mut Vec<(String, String)>, data_paths: &mut Vec<PathBuf>,
+    doc_title: &mut Option<String>, plugin_registry: &PluginRegistry,
+) -> Result<(), String> {
+    parse_sifr_scoped(file_path, visited, watched, blocks, theme_path,
+        page_overrides, data_paths, doc_title, plugin_registry,
+        &mut super::scope::LoadScope::trusted())
 }

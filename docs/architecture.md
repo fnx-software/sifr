@@ -44,3 +44,7 @@ API v2 adds bounded host-side composition, resolved object styles, atomic frames
 ## Native primitive architecture (pre-Studio)
 
 `src/primitives` provides independent native definitions and a typed, script-free catalog. `src/layout/primitives` contains specialized paged implementations. The shared flow, text shaper and output adapters remain authoritative. Style layers resolve by property: native/global defaults, template @data patches, explicit trusted native-host plugin registration, then user @theme overrides. The resolved style is part of Theme equality and cache invalidation. No arbitrary renderer override, second layout engine, dynamic plugin loader or CSS injection. See [primitives](primitives.md).
+
+## P2 Studio boundary
+
+The GUI-independent `studio` module shares the parser, primitive schema, template catalog, incremental layout and PNG/PDF rendering. Its scoped input policy is opt-in; trusted CLI behavior stays separate. The Tauri desktop crate is outside the CLI dependency graph. Its worker serializes native engine sessions and uses a bounded queue; the UI uses typed IPC, no raw author HTML and no generic filesystem access. See [Studio](studio.md) and the [desktop README](../studio/README.md).

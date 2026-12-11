@@ -1,0 +1,82 @@
+name: Studio desktop checks
+on:
+  pull_request:
+    paths:
+      - "studio/**"
+      - "src/**"
+      - "tests/studio.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/studio.yml"
+  workflow_dispatch:
+jobs:
+  desktop-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: studio/src-tauri
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - name: Build local editor bundle
+        run: |
+          npm --prefix studio ci --ignore-scripts --no-audit --no-fund
+          npm --prefix studio test
+          npm --prefix studio run typecheck
+          npm --prefix studio run build
+          node --check studio/dist/app.js
+      - name: Check native desktop target
+        run: cargo check --manifest-path studio/src-tauri/Cargo.toml
+      - name: Preserve resolved desktop lock for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-cargo-lock
+          path: studio/src-tauri/Cargo.lock
+  editor-browser:
+    name: editor-browser (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - name: Install locked editor dependencies
+        run: npm --prefix studio ci --ignore-scripts --no-audit --no-fund
+      - name: Test and bundle
+        run: |
+          npm --prefix studio test
+          npm --prefix studio run typecheck
+          npm --prefix studio run build
+      - name: Install browser test runtimes (Linux)
+        if: runner.os == 'Linux'
+        working-directory: studio
+        run: npx --no-install playwright install --with-deps chromium webkit
+      - name: Install browser test runtimes (macOS)
+        if: runner.os == 'macOS'
+        working-directory: studio
+        run: npx --no-install playwright install chromium webkit
+      - name: Test editor in Chromium and WebKit
+        run: npm --prefix studio run test:browser
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-editor-browser-${{ matrix.os }}
+          path: studio/test-results/
+          if-no-files-found: ignore

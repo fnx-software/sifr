@@ -6,11 +6,15 @@ use std::collections::HashMap;
 use cosmic_text::FontSystem;
 use crate::parser::{Block, LoadedDoc, Monster};
 use crate::theme::Theme;
-use super::{DrawCmd, layout_pages};
+use super::DrawCmd;
+#[cfg(test)]
+use super::layout_pages;
+use super::flow::layout_pages_bounded;
 use super::flow::{FlowCheckpoint, PageFlow};
 
 struct CachedLayout {
     title: String,
+    page_limit: usize,
     column_rtl: bool,
     theme: Theme,
     monsters: HashMap<String, Monster>,
@@ -37,6 +41,11 @@ impl LayoutCache {
     pub(crate) fn update(
         &mut self, doc: &LoadedDoc, fonts: &mut FontSystem,
     ) -> Result<(&[Vec<DrawCmd>], ReuseStats), String> {
+        self.update_bounded(doc, fonts, usize::MAX)
+    }
+
+    pub(crate) fn update_bounded(&mut self, doc: &LoadedDoc, fonts: &mut FontSystem, limit: usize)
+        -> Result<(&[Vec<DrawCmd>], ReuseStats), String> {
         doc.theme.validate()?;
         let column_rtl = crate::parser::document_is_rtl(doc);
 
@@ -44,10 +53,10 @@ impl LayoutCache {
         // prefix checkpoints for reference-bearing documents until dependency
         // tracking can prove the resolved page map unchanged.
         if crate::parser::validate_references(&doc.blocks)? || crate::parser::has_toc(&doc.blocks) || doc.blocks.iter().any(|block| matches!(block, Block::Image { .. } | Block::FullBleed { .. } | Block::Float(crate::parser::FloatSpec { image: Some(_), .. }))) {
-            let pages = layout_pages(doc, fonts)?;
+            let pages = layout_pages_bounded(doc, fonts, limit)?;
             let stats = ReuseStats { total_blocks: doc.blocks.len(), ..ReuseStats::default() };
             self.previous = Some(CachedLayout {
-                title: doc.title.clone(),
+                title: doc.title.clone(), page_limit: limit,
                 column_rtl,
                 theme: doc.theme.clone(),
                 monsters: doc.monsters.clone(),
@@ -61,7 +70,7 @@ impl LayoutCache {
         // All theme/data changes conservatively invalidate every checkpoint.
         // A stable font database is maintained by the calling watch process.
         let reusable = self.previous.as_ref().filter(|previous| {
-            previous.title == doc.title && previous.theme == doc.theme && previous.monsters == doc.monsters
+            previous.page_limit == limit && previous.title == doc.title && previous.theme == doc.theme && previous.monsters == doc.monsters
                 && previous.column_rtl == column_rtl
         });
         let common = reusable.map_or(0, |previous| {
@@ -81,6 +90,7 @@ impl LayoutCache {
         }
 
         let mut flow = PageFlow::for_document(doc, fonts);
+        flow.page_limit = limit;
         let mut checkpoints = Vec::new();
         let mut stats = ReuseStats {
             total_blocks: doc.blocks.len(),
@@ -113,7 +123,7 @@ impl LayoutCache {
         // Commit only after successful layout. Failed edits retain the old
         // valid checkpoint set so the next corrected edit can still reuse it.
         self.previous = Some(CachedLayout {
-                title: doc.title.clone(),
+                title: doc.title.clone(), page_limit: limit,
                 column_rtl,
             theme: doc.theme.clone(),
             monsters: doc.monsters.clone(),

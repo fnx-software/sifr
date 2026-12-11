@@ -1,0 +1,11 @@
+{
+  "identifier": "studio",
+  "description": "Local bundled main window: listen for close requests only; project IO uses dedicated Rust commands.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}
